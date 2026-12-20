@@ -26,9 +26,9 @@ one produces an HTTP response. evloop takes that machinery out of the server
 so that a library such as iceberg.mojo can issue fifty range reads at once
 from plain synchronous code.
 
-Status: milestone 1 of 2. Futures, the executor, timers, TCP, DNS and
-offloaded blocking calls work and are tested on Linux x86-64. Milestone 2 adds
-TLS and an HTTP/1.1 client.
+Status: futures, the executor, timers, TCP, DNS, offloaded blocking calls,
+TLS and an HTTP/1.1 client with keep-alive pooling work and are tested on
+Linux x86-64. macOS (kqueue) compiles from flare's code but has not been run.
 
 ## The model
 
@@ -59,6 +59,19 @@ var stream = block_on(Timeout[ConnectHost](ConnectHost("example.com", 80), 5000)
 var outs = join_all(futures^)
 ```
 
+```mojo
+from evloop import join_all
+from evloop.http import HttpCall, HttpPool, HttpRequest, Header
+
+var pool = HttpPool()  # keep it: its connections serve the next calls too
+var calls = List[HttpCall]()
+for i in range(len(ranges)):
+    var hs = List[Header]()
+    hs.append(Header("Range", ranges[i]))
+    calls.append(HttpCall(pool, HttpRequest.get(url, hs^)))
+var responses = join_all(calls^)  # all in flight at once, on one thread
+```
+
 | Piece | What it is |
 |---|---|
 | `Future`, `Poll`, `Context`, `Waker` | The trait and what `poll` sees and returns (`future.mojo`). |
@@ -67,6 +80,8 @@ var outs = join_all(futures^)
 | `Sleep`, `Timeout[F]` | Timers. `Timeout` keeps the inner future's wait and adds its own deadline (`time.mojo`). |
 | `Offload[J: Job]` | A blocking call (`getaddrinfo`, sqlite, a libpq connect) on its own thread, awaited through an fd (`offload.mojo`). |
 | `net.Connect`, `ConnectHost`, `TcpStream`, `WriteAll`, `ReadToEnd`, `TcpListener`, `Accept`, `Resolve` | Non-blocking TCP and DNS (`net/`). |
+| `tls.TlsConnector`, `TlsAcceptor`, `TlsStream`, `TlsConnect`, `TlsAccept` | Non-blocking TLS over OpenSSL 3, loaded with `dlopen`. Chain and host name verified by default, TLS 1.2 minimum (`tls.mojo`). |
+| `http.HttpCall`, `HttpPool`, `HttpRequest`, `HttpResponse` | An HTTP/1.1 client: one future per request over TCP or TLS, keep-alive pooling across calls, and one retry on a pooled connection that turns out to be dead (`http/`). |
 | `Reactor`, `TimerWheel` | flare's epoll/kqueue loop and hashed timing wheel. |
 
 The executor reports a deadlock instead of hanging: if the task `block_on`
@@ -85,8 +100,19 @@ waits for can never be woken (no fd, no timer, nothing queued), it raises.
   per symbol in a program. `read`, `write` and `pipe` are not declared at
   all.
 - **Plain pthreads** for offloaded work, without flare's AsyncRT task backend.
-- **No HTTP**, and no server-side pieces (scheduler, listener handoff,
-  io_uring). Those stay in flare.
+- **TLS without a shim either.** flare reaches OpenSSL through a C++
+  wrapper library. Every call a TLS client makes is an ordinary C function
+  with fixed arguments (the macros among them, such as setting SNI or the
+  minimum version, are `SSL_ctrl`/`SSL_CTX_ctrl`). So evloop `dlopen`s
+  conda-forge's `libssl.so.3`/`libcrypto.so.3` and calls them through
+  function pointers, as postgres.mojo does with libpq. Function pointers are
+  not `external_call` declarations, so they cannot collide with anyone's.
+  The environment needs the `openssl` package (3.x) at run time.
+- **The HTTP/1.1 client is new**, not flare's: flare's client is blocking.
+  It is small on purpose (no redirects, no decompression, no pipelining,
+  no HTTP/2) because it exists to serve object-store range reads.
+- **No server-side pieces** (scheduler, listener handoff, io_uring, HTTP
+  server). Those stay in flare.
 
 ## Development
 
@@ -96,4 +122,5 @@ pixi run test test_executor  # one
 ```
 
 Requires Mojo `==1.3.0` (the `max` channel), the toolchain every magmalake
-library uses.
+library uses, and `openssl` 3.x for TLS. The TLS tests use a throwaway CA in
+`tests/fixtures` (`make_certs.sh` regenerates it).

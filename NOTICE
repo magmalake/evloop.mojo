@@ -10,7 +10,8 @@ Files derived from flare say so in their module docstring: the reactor, the
 event and libc bindings, the timer wheel, cancel tokens, typed heap boxes,
 thread handles, addresses, network errors, the resolver, and the designs of
 the executor (flare's park table and ledger), Offload (flare's
-BackgroundResolver) and the TCP stream.
+BackgroundResolver) and the TCP stream. The TLS module calls OpenSSL directly
+instead of through flare's wrapper, and the HTTP/1.1 client is new code.
 
 flare's license follows in full.
 

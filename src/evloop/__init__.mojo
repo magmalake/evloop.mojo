@@ -8,9 +8,13 @@ how to write a future.
 ```mojo
 from evloop import block_on, join_all
 from evloop.net import ConnectHost
+from evloop.http import HttpCall, HttpPool, HttpRequest
 
 var stream = block_on(ConnectHost("example.com", 80))
+var resp = block_on(HttpCall(HttpPool(), HttpRequest.get("https://example.com/")))
 ```
+
+`evloop.net`, `evloop.tls` and `evloop.http` hold the I/O futures.
 """
 
 from .cancel import Cancel, CancelReason

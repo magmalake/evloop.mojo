@@ -321,17 +321,14 @@ struct ConnectHost(Future):
         while True:
             if not self._connect:
                 if self._next >= len(self._addrs):
+                    if self._last_err:
+                        raise Error(self._last_err)  # names the address
                     raise Error(
                         "connect "
                         + self._host
                         + ":"
                         + String(self._port)
-                        + ": "
-                        + (
-                            self._last_err if self._last_err else String(
-                                "no addresses"
-                            )
-                        )
+                        + ": no addresses"
                     )
                 self._connect = Connect(
                     SocketAddr(self._addrs[self._next], self._port)
@@ -349,7 +346,11 @@ struct ConnectHost(Future):
                     return Poll.ready()
                 if self._deadline > 0 and cx.now_ms() >= self._deadline:
                     raise Error(
-                        "timed out after " + String(self._attempt_ms) + " ms"
+                        "connect "
+                        + String(SocketAddr(self._addrs[self._next - 1], self._port))
+                        + ": timed out after "
+                        + String(self._attempt_ms)
+                        + " ms"
                     )
                 return p.until(self._deadline)
             except e:
