@@ -18,7 +18,15 @@ var resp = block_on(HttpCall(HttpPool(), HttpRequest.get("https://example.com/")
 """
 
 from .cancel import Cancel, CancelReason
-from .executor import Executor, JoinAll, JoinHandle, block_on, join_all, spawn
+from .executor import (
+    Executor,
+    JoinAll,
+    JoinHandle,
+    Try,
+    block_on,
+    join_all,
+    spawn,
+)
 from .future import Context, Future, Poll, Waker
 from .offload import Job, Offload
 from .time import Sleep, Timeout

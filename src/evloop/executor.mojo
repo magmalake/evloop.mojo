@@ -602,32 +602,86 @@ def join_all[F: Future](var fs: List[F]) raises -> List[F.Output]:
 
 
 struct JoinAll[F: Future](Future):
-    """A future over several futures of one type: spawns each as its own task on first poll, ready when all are done.
+    """A future over several futures of one type, each run as its own task; ready when all are done.
 
-    Its output is their outputs in order; taking it raises the first error.
+    Its output is their outputs in order; taking it raises the first error
+    (wrap each in `Try` to get `None` for a failure instead). With `limit`
+    > 0, at most `limit` run at once, and the next starts as soon as any
+    finishes, so a batch of 1000 requests can keep 16 in flight.
     """
 
     comptime Output = List[Self.F.Output]
 
     var _todo: List[Self.F]
+    """Not started yet, last first (`pop` gives the next in order)."""
     var _handles: List[JoinHandle[Self.F]]
+    var _limit: Int
 
-    def __init__(out self, var fs: List[Self.F]):
+    def __init__(out self, var fs: List[Self.F], limit: Int = 0):
+        fs.reverse()
         self._todo = fs^
-        self._handles = List[JoinHandle[Self.F]]()
+        self._handles = List[JoinHandle[Self.F]](capacity=len(self._todo))
+        self._limit = limit
 
     def poll(mut self, mut cx: Context) raises -> Poll:
-        if len(self._todo) > 0:
-            while len(self._todo) > 0:
-                self._handles.append(spawn(cx, self._todo.pop()))
-            self._handles.reverse()
-        for i in range(len(self._handles)):
-            if not self._handles[i].poll_join(cx):
+        while True:
+            var running = 0
+            var waiting = False
+            for i in range(len(self._handles)):
+                # Registers this task's waker on every child still running,
+                # so whichever finishes first wakes us.
+                if not self._handles[i].poll_join(cx):
+                    running += 1
+                    waiting = True
+            if len(self._todo) == 0:
+                return Poll.woken() if waiting else Poll.ready()
+            if self._limit > 0 and running >= self._limit:
                 return Poll.woken()
-        return Poll.ready()
+            var room = (
+                len(self._todo) if self._limit <= 0 else self._limit - running
+            )
+            for _ in range(min(room, len(self._todo))):
+                self._handles.append(spawn(cx, self._todo.pop()))
 
     def take(mut self) raises -> Self.Output:
         var out = List[Self.F.Output](capacity=len(self._handles))
         for i in range(len(self._handles)):
             out.append(self._handles[i].take())
+        return out^
+
+
+struct Try[F: Future](Future):
+    """`F`, but a failure is an output of `None` rather than an error.
+
+    For batches where one failure must not fail the rest: `JoinAll[Try[F]]`.
+    The failure's message stays readable in `error` until `take`.
+    """
+
+    comptime Output = Optional[Self.F.Output]
+
+    var _inner: Optional[Self.F]
+    var _out: Optional[Self.F.Output]
+    var error: String
+
+    def __init__(out self, var inner: Self.F):
+        self._inner = inner^
+        self._out = None
+        self.error = String()
+
+    def poll(mut self, mut cx: Context) raises -> Poll:
+        if not self._inner:
+            return Poll.ready()
+        try:
+            var p = self._inner.value().poll(cx)
+            if not p.is_ready():
+                return p
+            self._out = Optional[Self.F.Output](self._inner.value().take())
+        except e:
+            self.error = String(e)
+        self._inner = None  # done either way: release what it holds
+        return Poll.ready()
+
+    def take(mut self) raises -> Self.Output:
+        var out = Optional[Self.F.Output]()
+        swap(out, self._out)
         return out^

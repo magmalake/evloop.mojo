@@ -16,6 +16,7 @@ from evloop.executor import (
     Executor,
     JoinAll,
     JoinHandle,
+    Try,
     block_on,
     join_all,
     spawn,
@@ -281,6 +282,65 @@ def test_join_all_future() raises:
     var out = block_on(JoinAll[Countdown](fs^))
     assert_equal(out[0], 2)
     assert_equal(out[1], 6)
+
+
+struct Gauge(Future):
+    """Records the peak number of Gauges in flight in a shared cell."""
+
+    comptime Output = Int
+
+    var cell: Int  # address of [in_flight, peak]
+    var sleep: Sleep
+    var started: Bool
+
+    def __init__(out self, cell: Int, ms: Int):
+        self.cell = cell
+        self.sleep = Sleep(ms)
+        self.started = False
+
+    def poll(mut self, mut cx: Context) raises -> Poll:
+        var c = Pointer[Int, MutUntrackedOrigin](unsafe_from_address=self.cell)
+        if not self.started:
+            self.started = True
+            c[] += 1
+            c[unsafe_offset=1] = max(c[unsafe_offset=1], c[])
+        var p = self.sleep.poll(cx)
+        if p.is_ready():
+            c[] -= 1
+        return p
+
+    def take(mut self) raises -> Int:
+        return 1
+
+
+def test_join_all_limit_bounds_in_flight() raises:
+    from std.memory import Layout, alloc
+
+    var cell = alloc(Layout[Int](length=2)).unsafe_leak()
+    cell[] = 0
+    cell[unsafe_offset=1] = 0
+    var fs = List[Gauge]()
+    for i in range(20):
+        fs.append(Gauge(Int(cell), 5 + (i % 3)))
+    var t0 = monotonic_now_ms()
+    var out = block_on(JoinAll[Gauge](fs^, limit=4))
+    var dt = monotonic_now_ms() - t0
+    assert_equal(len(out), 20)
+    assert_equal(cell[unsafe_offset=1], 4, "never more than 4 at once")
+    assert_true(dt >= 25, "20 jobs of 5-7 ms, 4 at a time: " + String(dt))
+    cell.unsafe_free()
+
+
+def test_try_turns_failures_into_none() raises:
+    var fs = List[Try[Fails]]()
+    fs.append(Try[Fails](Fails("one")))
+    fs.append(Try[Fails](Fails("two")))
+    var out = block_on(JoinAll[Try[Fails]](fs^))
+    assert_equal(len(out), 2)
+    assert_false(Bool(out[0]))
+    assert_false(Bool(out[1]))
+    var ok = block_on(Try[Countdown](Countdown(2)))
+    assert_equal(ok.value(), 2)
 
 
 def test_dropping_a_handle_aborts_the_task() raises:
