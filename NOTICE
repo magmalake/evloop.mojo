@@ -2,6 +2,7 @@ evloop.mojo
 
 This product includes software from flare
 (https://github.com/ehsanmok/flare), by Ehsan M. Kermani and contributors,
+matching upstream commit 806247e10b9d01b5193ab40071a8ea95a7d19433,
 distributed under the MIT License, taken from the packaged build flare_mlake
 0.16.0 (https://github.com/magmalake/flare_mlake, revision d3462d1).
 

@@ -1,5 +1,18 @@
 # evloop.mojo
 
+> **Credit where it is due: most of this code is
+> [flare](https://github.com/ehsanmok/flare)'s, by
+> [Ehsan M. Kermani](https://github.com/ehsanmok) and contributors (MIT).**
+> evloop takes flare's reactor, timer wheel, deferred-request machinery,
+> background DNS resolver and TCP plumbing out of its HTTP server so other
+> libraries can use them. The parts that came from flare match upstream
+> commit [`806247e`](https://github.com/ehsanmok/flare/tree/806247e10b9d01b5193ab40071a8ea95a7d19433)
+> and were taken from the packaged build
+> [flare_mlake](https://github.com/magmalake/flare_mlake) 0.16.0. Every file
+> that came from flare says so in its docstring; [NOTICE](NOTICE) carries
+> flare's license. If you want an HTTP server or client, go upstream: flare
+> is the project, and this is a small slice of it.
+
 Poll-based futures and a single-threaded executor over epoll (Linux) and
 kqueue (macOS), for Mojo code that needs to wait on many sockets at once
 outside an HTTP server.
