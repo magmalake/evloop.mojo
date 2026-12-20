@@ -1,0 +1,563 @@
+"""Reactor: one OS event loop (epoll on Linux, kqueue on macOS) behind one API.
+
+From flare's `runtime/reactor.mojo` (MIT, Ehsan M. Kermani) via flare_mlake
+0.16.0. Changes: errors are plain `Error`s, and the wakeup channel is a
+non-blocking socketpair on both platforms (flare uses an eventfd on Linux and
+a pipe on macOS, read and written through its C shim). `wakeup` may be called
+from any thread; everything else belongs to the thread that owns the reactor.
+"""
+
+from std.ffi import c_int, c_uint, c_size_t, c_ssize_t, get_errno
+from std.memory import Pointer, stack_allocation
+from std.sys.info import CompilationTarget
+
+from ._libc import (
+    INVALID_FD,
+    MSG_DONTWAIT,
+    _close,
+    _recv,
+    _send,
+    _set_cloexec,
+    _set_nonblocking,
+    _socketpair,
+    _strerror,
+)
+from ._libc_event import (
+    # Epoll
+    EPOLLIN,
+    EPOLLOUT,
+    EPOLLERR,
+    EPOLLHUP,
+    EPOLLRDHUP,
+    EPOLLEXCLUSIVE,
+    EPOLL_CTL_ADD,
+    EPOLL_CTL_DEL,
+    EPOLL_CTL_MOD,
+    EPOLL_CLOEXEC,
+    EPOLL_EVENT_SIZE,
+    _epoll_create1,
+    _epoll_ctl,
+    _epoll_wait,
+    _epoll_event_set,
+    _epoll_event_read_events,
+    _epoll_event_read_data,
+    # Kqueue
+    EVFILT_READ,
+    EVFILT_WRITE,
+    EVFILT_USER,
+    EV_ADD,
+    EV_DELETE,
+    EV_ENABLE,
+    EV_DISABLE,
+    EV_EOF,
+    EV_ERROR,
+    EV_RECEIPT,
+    KEVENT_SIZE,
+    _kqueue,
+    _kevent,
+    _kevent_no_timeout,
+    _kevent_set,
+    _kevent_read_data,
+    _kevent_read_filter,
+    _kevent_read_flags,
+    _kevent_read_udata,
+)
+from .event import (
+    Event,
+    INTEREST_READ,
+    INTEREST_WRITE,
+    EVENT_READABLE,
+    EVENT_WRITABLE,
+    EVENT_ERROR,
+    EVENT_HUP,
+    WAKEUP_TOKEN,
+)
+
+
+comptime _DEFAULT_MAX_EVENTS: Int = 512
+
+
+# Helpers
+
+
+@always_inline
+def _interest_to_epoll(interest: Int) -> UInt32:
+    var bits: UInt32 = 0
+    if (interest & INTEREST_READ) != 0:
+        bits |= EPOLLIN | EPOLLRDHUP
+    if (interest & INTEREST_WRITE) != 0:
+        bits |= EPOLLOUT
+    return bits
+
+
+@always_inline
+def _epoll_to_event_flags(epoll_bits: UInt32) -> Int:
+    var f: Int = 0
+    if (epoll_bits & EPOLLIN) != 0:
+        f |= EVENT_READABLE
+    if (epoll_bits & EPOLLOUT) != 0:
+        f |= EVENT_WRITABLE
+    if (epoll_bits & EPOLLERR) != 0:
+        f |= EVENT_ERROR
+    if (epoll_bits & (EPOLLHUP | EPOLLRDHUP)) != 0:
+        f |= EVENT_HUP
+    return f
+
+
+@always_inline
+def _os_error(op: String) -> Error:
+    var e = get_errno()
+    return Error(
+        op + ": " + _strerror(e.value) + " (errno " + String(e.value) + ")"
+    )
+
+
+def _drain_wake(fd: c_int):
+    """Empty the wakeup socket so it stops reporting readable."""
+    var buf = stack_allocation[64, UInt8]()
+    while True:
+        var n = _recv(fd, buf, c_size_t(64), MSG_DONTWAIT)
+        if n < 64:
+            break
+
+
+# Reactor
+
+
+struct Reactor(Movable):
+    """An OS-event-loop handle with a uniform API over epoll and kqueue."""
+
+    var _fd: c_int
+
+    var _wake_read: c_int
+
+    var _wake_write: c_int
+
+    var _reg_present: List[UInt8]
+
+    var _reg_tokens: List[UInt64]
+
+    var _reg_count: Int
+
+    var _event_buf: List[UInt8]
+
+    def __init__(out self) raises:
+        """Create a new reactor with its wakeup fd pre-registered."""
+        self._event_buf = List[UInt8]()
+        self._reg_present = List[UInt8](capacity=1024)
+        self._reg_present.resize(1024, UInt8(0))
+        self._reg_tokens = List[UInt64](capacity=1024)
+        self._reg_tokens.resize(1024, UInt64(0))
+        self._reg_count = 0
+
+        var pair = Array[c_int, 2](fill=INVALID_FD)
+        if _socketpair(pair) != c_int(0):
+            raise _os_error("socketpair")
+        for i in range(2):
+            _ = _set_nonblocking(pair[i], True)
+            _set_cloexec(pair[i])
+        self._wake_read = pair[0]
+        self._wake_write = pair[1]
+
+        comptime if CompilationTarget.is_linux():
+            var epfd = _epoll_create1(EPOLL_CLOEXEC)
+            if epfd < c_int(0):
+                var e = _os_error("epoll_create1")
+                _ = _close(pair[0])
+                _ = _close(pair[1])
+                raise e^
+            self._fd = epfd
+        else:
+            var kq = _kqueue()
+            if kq < c_int(0):
+                var e = _os_error("kqueue")
+                _ = _close(pair[0])
+                _ = _close(pair[1])
+                raise e^
+            _set_cloexec(kq)
+            self._fd = kq
+        try:
+            self._register_raw(self._wake_read, WAKEUP_TOKEN, INTEREST_READ)
+        except e:
+            _ = _close(pair[0])
+            _ = _close(pair[1])
+            _ = _close(self._fd)
+            raise e^
+
+    @always_inline
+    def _ensure_reg(mut self, fd_i: Int):
+        var cur = len(self._reg_present)
+        if fd_i < cur:
+            return
+        var new_len = cur if cur > 0 else 1024
+        while new_len <= fd_i:
+            new_len *= 2
+        self._reg_present.resize(new_len, UInt8(0))
+        self._reg_tokens.resize(new_len, UInt64(0))
+
+    @always_inline
+    def _reg_has(self, fd: c_int) -> Bool:
+        var fd_i = Int(fd)
+        return (
+            fd_i >= 0
+            and fd_i < len(self._reg_present)
+            and self._reg_present.unsafe_ptr()[unsafe_offset=fd_i] != 0
+        )
+
+    @always_inline
+    def _reg_set(mut self, fd: c_int, token: UInt64):
+        var fd_i = Int(fd)
+        if fd_i < 0:
+            return
+        self._ensure_reg(fd_i)
+        var pp = self._reg_present.unsafe_ptr().unsafe_offset(fd_i)
+        if pp[] == 0:
+            pp[] = UInt8(1)
+            self._reg_count += 1
+        self._reg_tokens.unsafe_ptr()[unsafe_offset=fd_i] = token
+
+    @always_inline
+    def _reg_del(mut self, fd: c_int):
+        var fd_i = Int(fd)
+        if fd_i < 0 or fd_i >= len(self._reg_present):
+            return
+        var pp = self._reg_present.unsafe_ptr().unsafe_offset(fd_i)
+        if pp[] != 0:
+            pp[] = UInt8(0)
+            self._reg_count -= 1
+
+    def __deinit__(deinit self):
+        """Close the reactor fd and the wakeup fds."""
+        if (
+            self._wake_write != INVALID_FD
+            and self._wake_write != self._wake_read
+        ):
+            _ = _close(self._wake_write)
+        if self._wake_read != INVALID_FD:
+            _ = _close(self._wake_read)
+        if self._fd != INVALID_FD:
+            _ = _close(self._fd)
+
+    def register(
+        mut self, fd: c_int, token: UInt64, interest: Int
+    ) raises -> None:
+        """Register ``fd`` with the reactor under ``token`` with the given interest bits.
+        """
+        if token == WAKEUP_TOKEN:
+            raise Error("token WAKEUP_TOKEN is reserved for internal use")
+        if interest == 0:
+            raise Error("interest must include READ or WRITE")
+        if self._reg_has(fd):
+            raise Error("fd " + String(fd) + " is already registered")
+        self._register_raw(fd, token, interest)
+
+    def register_exclusive(
+        mut self, fd: c_int, token: UInt64, interest: Int
+    ) raises -> None:
+        """Register ``fd`` with ``EPOLLEXCLUSIVE`` semantics on Linux."""
+        if token == WAKEUP_TOKEN:
+            raise Error("token WAKEUP_TOKEN is reserved for internal use")
+        if interest == 0:
+            raise Error("interest must include READ or WRITE")
+        if self._reg_has(fd):
+            raise Error("fd " + String(fd) + " is already registered")
+
+        comptime if CompilationTarget.is_linux():
+            var ev = stack_allocation[EPOLL_EVENT_SIZE, UInt8]()
+            for i in range(EPOLL_EVENT_SIZE):
+                ev.unsafe_offset(i).unsafe_write(UInt8(0))
+            var bits = (
+                _interest_to_epoll(interest) & ~EPOLLRDHUP
+            ) | EPOLLEXCLUSIVE
+            _epoll_event_set(ev, bits, token)
+            var rc = _epoll_ctl(self._fd, EPOLL_CTL_ADD, fd, ev)
+            if rc < c_int(0):
+                var ev2 = stack_allocation[EPOLL_EVENT_SIZE, UInt8]()
+                for i in range(EPOLL_EVENT_SIZE):
+                    ev2.unsafe_offset(i).unsafe_write(UInt8(0))
+                _epoll_event_set(ev2, _interest_to_epoll(interest), token)
+                if _epoll_ctl(self._fd, EPOLL_CTL_ADD, fd, ev2) < c_int(0):
+                    raise _os_error("epoll_ctl ADD (EPOLLEXCLUSIVE fallback)")
+            self._reg_set(fd, token)
+        else:
+            # No EPOLLEXCLUSIVE on macOS; fall through to plain register.
+            self._register_raw(fd, token, interest)
+
+    def modify(mut self, fd: c_int, interest: Int) raises -> None:
+        """Change the interest bits for an already-registered fd."""
+        if interest == 0:
+            raise Error("interest must include READ or WRITE")
+        if not self._reg_has(fd):
+            raise Error("fd " + String(fd) + " is not registered")
+        var token = self._reg_tokens.unsafe_ptr()[unsafe_offset=Int(fd)]
+
+        comptime if CompilationTarget.is_linux():
+            var ev = stack_allocation[EPOLL_EVENT_SIZE, UInt8]()
+            for i in range(EPOLL_EVENT_SIZE):
+                ev.unsafe_offset(i).unsafe_write(UInt8(0))
+            _epoll_event_set(ev, _interest_to_epoll(interest), token)
+            if _epoll_ctl(self._fd, EPOLL_CTL_MOD, fd, ev) < c_int(0):
+                raise _os_error("epoll_ctl MOD")
+        else:
+            self._kqueue_install(fd, token, interest, delete_absent=True)
+
+    def unregister(mut self, fd: c_int) raises -> None:
+        """Remove an fd from the reactor."""
+        if not self._reg_has(fd):
+            raise Error("fd " + String(fd) + " is not registered")
+
+        comptime if CompilationTarget.is_linux():
+            var ev = stack_allocation[EPOLL_EVENT_SIZE, UInt8]()
+            for i in range(EPOLL_EVENT_SIZE):
+                ev.unsafe_offset(i).unsafe_write(UInt8(0))
+            _ = _epoll_ctl(self._fd, EPOLL_CTL_DEL, fd, ev)
+        else:
+            var ident = UInt64(Int(fd))
+            var ch = stack_allocation[KEVENT_SIZE * 2, UInt8]()
+            for i in range(KEVENT_SIZE * 2):
+                ch.unsafe_offset(i).unsafe_write(UInt8(0))
+            _kevent_set(
+                ch,
+                ident=ident,
+                filter=EVFILT_READ,
+                flags=EV_DELETE,
+                fflags=UInt32(0),
+                data=Int64(0),
+                udata=UInt64(0),
+            )
+            _kevent_set(
+                ch.unsafe_offset(KEVENT_SIZE),
+                ident=ident,
+                filter=EVFILT_WRITE,
+                flags=EV_DELETE,
+                fflags=UInt32(0),
+                data=Int64(0),
+                udata=UInt64(0),
+            )
+            var ts_zero = stack_allocation[16, UInt8]()
+            for i in range(16):
+                ts_zero.unsafe_offset(i).unsafe_write(UInt8(0))
+            var out = stack_allocation[KEVENT_SIZE, UInt8]()
+            _ = _kevent(self._fd, ch, c_int(2), out, c_int(0), ts_zero)
+
+        self._reg_del(fd)
+
+    def poll(
+        mut self,
+        timeout_ms: Int,
+        mut out: List[Event],
+        max_events: Int = _DEFAULT_MAX_EVENTS,
+    ) raises -> Int:
+        """Wait for events and append them to ``out``."""
+        out.clear()
+        if max_events <= 0:
+            return 0
+
+        comptime if CompilationTarget.is_linux():
+            var buf_size = EPOLL_EVENT_SIZE * max_events
+            if len(self._event_buf) < buf_size:
+                self._event_buf.resize(buf_size, UInt8(0))
+            var buf_ptr = self._event_buf.unsafe_ptr()
+            var n = _epoll_wait(
+                self._fd, buf_ptr, c_int(max_events), c_int(timeout_ms)
+            )
+            if n < c_int(0):
+                var e = get_errno()
+                if Int(e.value) == 4:  # EINTR
+                    return 0
+                raise _os_error("epoll_wait")
+            for i in range(Int(n)):
+                var entry = buf_ptr.unsafe_offset((i * EPOLL_EVENT_SIZE))
+                var bits = _epoll_event_read_events(entry)
+                var tok = _epoll_event_read_data(entry)
+                # If this was a wakeup, drain the eventfd so it stops firing.
+                if tok == WAKEUP_TOKEN:
+                    _drain_wake(self._wake_read)
+                out.append(Event(tok, _epoll_to_event_flags(bits)))
+            return Int(n)
+        else:
+            var buf_size = KEVENT_SIZE * max_events
+            if len(self._event_buf) < buf_size:
+                self._event_buf.resize(buf_size, UInt8(0))
+            var buf_ptr = self._event_buf.unsafe_ptr()
+            var ts = stack_allocation[16, UInt8]()
+            var has_timeout = timeout_ms >= 0
+            if has_timeout:
+                var sec = UInt64(timeout_ms // 1000)
+                var nsec = UInt64((timeout_ms % 1000) * 1_000_000)
+                for k in range(8):
+                    ts.unsafe_offset(k).unsafe_write(
+                        UInt8((sec >> UInt64(8 * k)) & 0xFF)
+                    )
+                for k in range(8):
+                    ts.unsafe_offset(8 + k).unsafe_write(
+                        UInt8((nsec >> UInt64(8 * k)) & 0xFF)
+                    )
+            else:
+                for k in range(16):
+                    ts.unsafe_offset(k).unsafe_write(UInt8(0))
+            var changes = stack_allocation[KEVENT_SIZE, UInt8]()
+            var n: c_int
+            if has_timeout:
+                n = _kevent(
+                    self._fd,
+                    changes,
+                    c_int(0),
+                    buf_ptr,
+                    c_int(max_events),
+                    ts,
+                )
+            else:
+                n = _kevent_no_timeout(
+                    self._fd,
+                    changes,
+                    c_int(0),
+                    buf_ptr,
+                    c_int(max_events),
+                )
+            if n < c_int(0):
+                var e = get_errno()
+                if Int(e.value) == 4:  # EINTR
+                    return 0
+                raise _os_error("kevent")
+            for i in range(Int(n)):
+                var entry = buf_ptr.unsafe_offset((i * KEVENT_SIZE))
+                var filter = _kevent_read_filter(entry)
+                var flags = _kevent_read_flags(entry)
+                var udata = _kevent_read_udata(entry)
+                var ev_flags: Int = 0
+                if filter == EVFILT_READ:
+                    ev_flags |= EVENT_READABLE
+                elif filter == EVFILT_WRITE:
+                    ev_flags |= EVENT_WRITABLE
+                elif filter == EVFILT_USER:
+                    ev_flags |= EVENT_READABLE
+                if (flags & EV_EOF) != 0:
+                    ev_flags |= EVENT_HUP
+                if (flags & EV_ERROR) != 0:
+                    ev_flags |= EVENT_ERROR
+                # Drain self-pipe if this is the wakeup fd.
+                if udata == WAKEUP_TOKEN:
+                    _drain_wake(self._wake_read)
+                out.append(Event(udata, ev_flags))
+            return Int(n)
+
+    def wakeup(self) raises -> None:
+        """Make a sleeping (or the next) ``poll`` return promptly; any thread.
+
+        A full socket buffer means a wakeup is already pending, so a send that
+        would block is as good as one that went through.
+        """
+        var b = UInt8(1)
+        _ = _send(
+            self._wake_write, Pointer(to=b), c_size_t(1), MSG_DONTWAIT
+        )
+
+    def wake_fd(self) -> Int:
+        """The fd another thread writes to make ``poll`` return."""
+        return Int(self._wake_write)
+
+    def registered_count(self) -> Int:
+        """Return the number of fds currently registered (excludes wakeup)."""
+        # -1 because the wakeup fd counts as an internal registration.
+        return self._reg_count - 1
+
+    def is_registered(self, fd: c_int) -> Bool:
+        """Return True if ``fd`` is currently registered on the reactor."""
+        return self._reg_has(fd)
+
+    def _register_raw(
+        mut self, fd: c_int, token: UInt64, interest: Int
+    ) raises -> None:
+        comptime if CompilationTarget.is_linux():
+            var ev = stack_allocation[EPOLL_EVENT_SIZE, UInt8]()
+            for i in range(EPOLL_EVENT_SIZE):
+                ev.unsafe_offset(i).unsafe_write(UInt8(0))
+            _epoll_event_set(ev, _interest_to_epoll(interest), token)
+            if _epoll_ctl(self._fd, EPOLL_CTL_ADD, fd, ev) < c_int(0):
+                raise _os_error("epoll_ctl ADD")
+        else:
+            # Fresh register: don't emit DELETEs for filters that aren't
+            self._kqueue_install(fd, token, interest, delete_absent=False)
+        self._reg_set(fd, token)
+
+    def _kqueue_install(
+        mut self,
+        fd: c_int,
+        token: UInt64,
+        interest: Int,
+        *,
+        delete_absent: Bool,
+    ) raises -> None:
+        var ident = UInt64(Int(fd))
+        # Room for at most 2 changes (one per filter type).
+        var ch = stack_allocation[KEVENT_SIZE * 2, UInt8]()
+        for i in range(KEVENT_SIZE * 2):
+            ch.unsafe_offset(i).unsafe_write(UInt8(0))
+        var n_changes = 0
+        if (interest & INTEREST_READ) != 0:
+            _kevent_set(
+                ch.unsafe_offset((n_changes * KEVENT_SIZE)),
+                ident=ident,
+                filter=EVFILT_READ,
+                flags=EV_ADD | EV_ENABLE | EV_RECEIPT,
+                fflags=UInt32(0),
+                data=Int64(0),
+                udata=token,
+            )
+            n_changes += 1
+        elif delete_absent:
+            _kevent_set(
+                ch.unsafe_offset((n_changes * KEVENT_SIZE)),
+                ident=ident,
+                filter=EVFILT_READ,
+                flags=EV_DELETE | EV_RECEIPT,
+                fflags=UInt32(0),
+                data=Int64(0),
+                udata=UInt64(0),
+            )
+            n_changes += 1
+        if (interest & INTEREST_WRITE) != 0:
+            _kevent_set(
+                ch.unsafe_offset((n_changes * KEVENT_SIZE)),
+                ident=ident,
+                filter=EVFILT_WRITE,
+                flags=EV_ADD | EV_ENABLE | EV_RECEIPT,
+                fflags=UInt32(0),
+                data=Int64(0),
+                udata=token,
+            )
+            n_changes += 1
+        elif delete_absent:
+            _kevent_set(
+                ch.unsafe_offset((n_changes * KEVENT_SIZE)),
+                ident=ident,
+                filter=EVFILT_WRITE,
+                flags=EV_DELETE | EV_RECEIPT,
+                fflags=UInt32(0),
+                data=Int64(0),
+                udata=UInt64(0),
+            )
+            n_changes += 1
+        if n_changes == 0:
+            return
+        var ts_zero = stack_allocation[16, UInt8]()
+        for i in range(16):
+            ts_zero.unsafe_offset(i).unsafe_write(UInt8(0))
+        var out = stack_allocation[KEVENT_SIZE * 2, UInt8]()
+        var rc = _kevent(
+            self._fd, ch, c_int(n_changes), out, c_int(n_changes), ts_zero
+        )
+        if rc < c_int(0):
+            raise _os_error("kevent install")
+        for i in range(Int(rc)):
+            var entry = out.unsafe_offset((i * KEVENT_SIZE))
+            var flags = _kevent_read_flags(entry)
+            if (flags & EV_ERROR) == 0:
+                continue
+            var err = _kevent_read_data(entry)
+            if err == 0 or err == 2:  # 2 = ENOENT
+                continue
+            raise Error(
+                "kevent install: change failed with errno " + String(err)
+            )
