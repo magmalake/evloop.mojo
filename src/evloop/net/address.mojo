@@ -1,10 +1,13 @@
-"""IP address and socket address types."""
+"""IP address and socket address types.
+
+From flare (MIT, Ehsan M. Kermani) via flare_mlake 0.16.0 (`net/address.mojo`), unchanged but for imports.
+"""
 
 from std.format import Writable, Writer
 from std.memory import Pointer, stack_allocation
 from std.ffi import external_call, c_int, c_uint, c_char, CStringSpan
 
-from ._libc import AF_INET, AF_INET6, _inet_pton
+from .._libc import AF_INET, AF_INET6, _inet_pton
 
 
 struct IpAddr(Copyable, Equatable, ImplicitlyCopyable, Writable):

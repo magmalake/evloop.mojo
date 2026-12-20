@@ -1,3 +1,18 @@
+evloop.mojo
+
+This product includes software from flare
+(https://github.com/ehsanmok/flare), by Ehsan M. Kermani and contributors,
+distributed under the MIT License, taken from the packaged build flare_mlake
+0.16.0 (https://github.com/magmalake/flare_mlake, revision d3462d1).
+
+Files derived from flare say so in their module docstring: the reactor, the
+event and libc bindings, the timer wheel, cancel tokens, typed heap boxes,
+thread handles, addresses, network errors, the resolver, and the designs of
+the executor (flare's park table and ledger), Offload (flare's
+BackgroundResolver) and the TCP stream.
+
+flare's license follows in full.
+
 MIT License
 
 Copyright (c) 2025 Ehsan M. Kermani

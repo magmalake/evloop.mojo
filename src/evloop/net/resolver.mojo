@@ -1,4 +1,7 @@
-"""DNS hostname resolution via libc ``getaddrinfo(3)``."""
+"""Blocking DNS resolution via libc `getaddrinfo(3)`; `dns.mojo` runs it off-thread.
+
+From flare (MIT, Ehsan M. Kermani) via flare_mlake 0.16.0 (`dns/resolver.mojo`), unchanged but for imports.
+"""
 
 from std.ffi import (
     c_int,
@@ -11,7 +14,7 @@ from std.ffi import (
 from std.memory import stack_allocation
 from std.sys.info import CompilationTarget, platform_map
 
-from ..net._libc import (
+from .._libc import (
     AF_INET,
     AF_INET6,
     ADDRINFO_AI_FAMILY_OFF,
@@ -23,8 +26,8 @@ from ..net._libc import (
 )
 
 comptime _ADDRINFO_AI_SOCKTYPE_OFF: Int = 8
-from ..net import IpAddr
-from ..net.error import DnsError, AddressParseError
+from .address import IpAddr
+from .error import DnsError, AddressParseError
 
 
 def resolve(host: String) raises -> List[IpAddr]:
