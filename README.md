@@ -116,6 +116,10 @@ waits for can never be woken (no fd, no timer, nothing queued), it raises.
 
 ## Development
 
+[AGENTS.md](AGENTS.md) is the guide to writing futures on evloop: the state
+machine pattern, composing futures, bridging to synchronous code, declaring C
+functions, the Mojo 1.3 pitfalls, and testing.
+
 ```sh
 pixi run test                # every tests/test_*.mojo, each its own process
 pixi run test test_executor  # one
