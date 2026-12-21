@@ -1,5 +1,5 @@
 name = "evloop-mojo"
-version = "0.1.0"
+version = "0.1.1"
 description = "Poll-based futures and a single-threaded executor over epoll/kqueue, extracted from flare (ehsanmok/flare), with non-blocking TCP, DNS, TLS over dlopen'd OpenSSL 3 and an HTTP/1.1 client"
 tags = ["async", "futures", "reactor", "epoll", "kqueue", "http", "tls", "magmalake", "flare"]
 tins = []
