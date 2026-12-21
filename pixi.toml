@@ -1,6 +1,6 @@
 [workspace]
 name = "evloop-mojo"
-version = "0.1.0"
+version = "0.1.1"
 description = "Poll-based futures and a single-threaded executor over epoll/kqueue, extracted from flare."
 license = "Apache-2.0"
 preview = ["pixi-build"]
@@ -19,7 +19,7 @@ test = "sh scripts/test.sh"
 #   evloop-mojo = { git = "https://github.com/magmalake/evloop.mojo", rev = "..." }
 [package]
 name = "evloop-mojo"
-version = "0.1.0"
+version = "0.1.1"
 
 [package.build]
 backend = { name = "pixi-build-mojo", version = "0.3.*" }
