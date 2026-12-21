@@ -21,7 +21,7 @@ from evloop.executor import (
     join_all,
     spawn,
 )
-from evloop.future import Context, Future, Poll, Waker
+from evloop.future import Context, Future, Poll
 from evloop.time import Sleep, Timeout
 
 

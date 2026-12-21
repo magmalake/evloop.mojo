@@ -5,7 +5,7 @@ the eventfd/pipe wrappers, which evloop does not use (its wakeup channel is a
 socketpair; see _libc.mojo).
 """
 
-from std.ffi import external_call, c_int, c_uint
+from std.ffi import external_call, c_int
 from std.memory import Pointer
 from std.sys.info import CompilationTarget
 

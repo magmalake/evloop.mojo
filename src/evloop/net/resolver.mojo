@@ -7,12 +7,11 @@ from std.ffi import (
     c_int,
     c_uint,
     c_char,
-    get_errno,
     external_call,
     CStringSpan,
 )
 from std.memory import stack_allocation
-from std.sys.info import CompilationTarget, platform_map
+from std.sys.info import platform_map
 
 from .._libc import (
     AF_INET,

@@ -3,7 +3,7 @@
 from std.ffi import c_int, c_size_t
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
 
-from evloop.event import Event, INTEREST_READ, INTEREST_WRITE, WAKEUP_TOKEN
+from evloop.event import Event, INTEREST_READ, INTEREST_WRITE
 from evloop.reactor import Reactor
 from evloop._libc import MSG_DONTWAIT, _close, _send, _socketpair
 

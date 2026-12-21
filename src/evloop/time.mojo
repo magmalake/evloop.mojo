@@ -1,6 +1,5 @@
 """Time-based futures: `Sleep`, and `Timeout` around any future."""
 
-from ._time import monotonic_now_ms
 from .future import Context, Future, Poll
 
 

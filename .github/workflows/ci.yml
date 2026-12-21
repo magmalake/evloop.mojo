@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # macOS runs here, nightly and by hand (Actions > CI > Run workflow), not on
+  # PRs or main: GitHub's hosted macOS pool is short on capacity, and a job
+  # that never gets a runner fails the required `ci` gate.
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+
+jobs:
+  # A release PR (only versions, CHANGELOG.md, revs and locks change; see
+  # tools/release_only.py in magmalake/.github) skips the test legs below and
+  # runs the unit tests in a consumer's environment instead.
+  release:
+    if: github.event_name == 'pull_request'
+    uses: magmalake/.github/.github/workflows/release-check.yml@main
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      classify-only: true
+
+  release-check:
+    needs: release
+    if: needs.release.outputs.release_only == 'true'
+    uses: magmalake/.github/.github/workflows/release-check.yml@main
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      task: test
+      env: default
+      mojo-compiler: "==1.3.0"
+
+  test:
+    needs: release
+    if: ${{ !cancelled() && needs.release.outputs.release_only != 'true' }}
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@v0.10.2
+        with:
+          # Pinned: the committed lock file is written by 0.78.0.
+          pixi-version: v0.78.0
+      # The reactor, TCP, the resolver, TLS and the HTTP client, all against
+      # local servers and the fixtures in tests/fixtures.
+      - name: Tests
+        run: pixi run test
+
+  # Imports: no cycles between modules, and each name imported from the
+  # module that defines it (github.com/magmalake/customs).
+  customs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: magmalake/customs@v0.5.1
+
+  # The one check to require: every job above passed or, on a release-only PR,
+  # was skipped in favour of the release job's consumer build.
+  ci:
+    if: ${{ always() && github.event_name != 'schedule' }}
+    needs: [release, release-check, test, customs]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS"])
+          release = needs.pop("release")
+          build = needs.pop("release-check", {"result": "skipped"})
+          release_only = release["outputs"].get("release_only") == "true"
+          ok = {"success", "skipped"} if release_only else {"success"}
+          bad = {k: v["result"] for k, v in needs.items() if v["result"] not in ok}
+          for k, v in (("release", release), ("release-check", build)):
+              if v["result"] not in ("success", "skipped"):
+                  bad[k] = v["result"]
+          print("release-only:", release_only, "results:", {k: v["result"] for k, v in needs.items()})
+          if bad:
+              sys.exit(f"did not succeed: {bad}")
+          PY

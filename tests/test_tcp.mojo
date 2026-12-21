@@ -2,7 +2,7 @@
 
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from evloop.executor import Executor, JoinHandle, block_on, spawn
+from evloop.executor import Executor, JoinHandle, block_on
 from evloop.future import Context, Future, Poll
 from evloop.net.address import SocketAddr
 from evloop.net.dns import Resolve

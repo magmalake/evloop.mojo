@@ -30,7 +30,7 @@ from std.sys import stderr
 from ._box import Pool
 from ._time import monotonic_now_ms
 from ._thread import current_thread_id
-from .cancel import Cancel, CancelCell, CancelReason
+from .cancel import CancelCell, CancelReason
 from .event import Event
 from .future import Context, Future, Poll, WakeFn, Waker
 from .reactor import Reactor

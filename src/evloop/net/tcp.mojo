@@ -10,7 +10,7 @@ socket is non-blocking from birth, and anything that would block is a
 """
 
 from std.ffi import ErrNo, c_int, c_size_t, c_uint, get_errno
-from std.memory import Pointer, stack_allocation
+from std.memory import Pointer
 
 from .._libc import (
     AF_INET,
@@ -35,7 +35,6 @@ from .._libc import (
     _fill_sockaddr_in,
     _fill_sockaddr_in6,
     _get_family_from_sockaddr,
-    _getpeername,
     _getsockname,
     _getsockopt,
     _inet_pton,

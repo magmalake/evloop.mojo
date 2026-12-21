@@ -1,13 +1,12 @@
 """TLS over OpenSSL (dlopen): handshake, verification, reads and writes."""
 
-from std.testing import TestSuite, assert_equal, assert_raises, assert_true
+from std.testing import TestSuite, assert_equal, assert_raises
 
 from evloop.executor import Executor
 from evloop.future import Context, Future, Poll
 from evloop.net.address import SocketAddr
-from evloop.net.tcp import Accept, Connect, TcpListener, TcpStream
+from evloop.net.tcp import Accept, Connect, TcpListener
 from evloop.tls import (
-    TLS_WANT_READ,
     TlsAccept,
     TlsAcceptor,
     TlsConnect,

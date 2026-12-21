@@ -7,7 +7,7 @@ a pipe on macOS, read and written through its C shim). `wakeup` may be called
 from any thread; everything else belongs to the thread that owns the reactor.
 """
 
-from std.ffi import c_int, c_uint, c_size_t, c_ssize_t, get_errno
+from std.ffi import c_int, c_size_t, get_errno
 from std.memory import Pointer, stack_allocation
 from std.sys.info import CompilationTarget
 
@@ -48,7 +48,6 @@ from ._libc_event import (
     EV_ADD,
     EV_DELETE,
     EV_ENABLE,
-    EV_DISABLE,
     EV_EOF,
     EV_ERROR,
     EV_RECEIPT,

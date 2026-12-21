@@ -9,7 +9,7 @@ from std.testing import (
 )
 
 from evloop._box import Pool
-from evloop.executor import Executor, JoinAll, JoinHandle, block_on, join_all, spawn
+from evloop.executor import Executor, JoinAll, JoinHandle, block_on, spawn
 from evloop.future import Context, Future, Poll
 from evloop.http import (
     Conn,

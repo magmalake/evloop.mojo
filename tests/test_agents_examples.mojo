@@ -6,7 +6,7 @@ Keep this file and AGENTS.md in step: the guide quotes `ReadBanner` and
 
 from std.testing import TestSuite, assert_equal, assert_raises
 
-from evloop import Executor, Future, JoinHandle, Poll, Timeout, block_on, spawn
+from evloop import Executor, Future, JoinHandle, Poll, Timeout, spawn
 from evloop.future import Context
 from evloop.net import Connect, SocketAddr, TcpListener, TcpStream, WriteAll
 from evloop.net.tcp import Accept

@@ -6,7 +6,7 @@ bodies delimited by the connection closing, responses that never have a body
 `100 Continue` is harmless). Decides whether the connection may be reused.
 """
 
-from .message import Header, HttpResponse, _lower, find_header, str_index
+from .message import Header, HttpResponse, _lower, str_index
 
 
 comptime _HEAD = 0
