@@ -10,10 +10,9 @@ calls both, so it builds only while the declarations agree.
 from std.ffi import c_int, external_call
 from std.testing import TestSuite, assert_equal, assert_true
 
-from evloop import Executor, Job, Offload, Sleep, block_on
+from evloop import Job, Offload, Sleep, block_on
 from evloop._thread import _OpaquePtr
-from evloop.net import Resolve, SocketAddr, TcpListener
-from evloop.net.tcp import Connect
+from evloop.net import Resolve
 from evloop._libc import _close, _recv, _send, _socketpair, MSG_DONTWAIT
 from evloop._time import monotonic_now_ms
 

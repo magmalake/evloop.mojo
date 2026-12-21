@@ -2,8 +2,8 @@
 
 from std.testing import TestSuite, assert_equal
 
-from evloop import Executor, Future, Poll, Sleep, Timeout, block_on, join_all
-from evloop.net import ConnectHost, Resolve, SocketAddr, TcpListener
+from evloop import Executor, Future, Poll, Sleep, Timeout, block_on, join_all  # noqa: unused-import
+from evloop.net import ConnectHost, Resolve, SocketAddr, TcpListener  # noqa: unused-import
 
 
 def test_public_names_import() raises:

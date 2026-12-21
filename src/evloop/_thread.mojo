@@ -10,8 +10,6 @@ from std.collections import Optional
 from std.ffi import (
     external_call,
     c_int,
-    c_size_t,
-    get_errno,
 )
 from std.memory import Pointer
 from std.sys.info import CompilationTarget

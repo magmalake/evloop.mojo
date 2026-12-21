@@ -16,8 +16,6 @@ from std.ffi import (
     c_ssize_t,
     c_char,
     get_errno,
-    ErrNo,
-    OwnedDLHandle,
     CStringSpan,
 )
 from std.memory import Pointer, stack_allocation

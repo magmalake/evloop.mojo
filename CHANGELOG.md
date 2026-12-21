@@ -1,0 +1,10 @@
+# Changelog
+
+## 0.1.0 - 2026-12-21
+
+First published version (pixi-build-mojo): flare's reactor and poll-based
+futures, by Ehsan M. Kermani, outside its HTTP server, with non-blocking TCP,
+DNS, TLS over OpenSSL 3 loaded with `dlopen`, and an HTTP/1.1 client.
+
+- CI: the tests on Linux for every PR and push to main, macOS nightly, and
+  customs' import checks.

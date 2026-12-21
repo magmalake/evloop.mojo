@@ -5,7 +5,7 @@ From flare (MIT, Ehsan M. Kermani) via flare_mlake 0.16.0 (`net/address.mojo`), 
 
 from std.format import Writable, Writer
 from std.memory import Pointer, stack_allocation
-from std.ffi import external_call, c_int, c_uint, c_char, CStringSpan
+from std.ffi import external_call, c_uint, c_char, CStringSpan
 
 from .._libc import AF_INET, AF_INET6, _inet_pton
 

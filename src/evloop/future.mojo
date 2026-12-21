@@ -15,9 +15,7 @@ and adds its own deadline.
 
 from std.ffi import c_int
 
-from ._box import Pool
 from ._time import monotonic_now_ms
-from ._thread import current_thread_id
 from .cancel import Cancel
 from .event import INTEREST_READ, INTEREST_WRITE
 
