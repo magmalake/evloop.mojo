@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- Builds with pixi-build-mojo 0.3, pinned to `0.3.*`. The package stays a
+  precompiled `.mojoc` (`pkg.format = "precompiled"`); 0.3 would otherwise
+  ship the sources as a noarch package and reject `pkg.extra-args`.
+
 - TLS: OpenSSL is loaded with `RTLD_NODELETE`, so it stays mapped for the
   life of the process. Dropping the last `TlsConnector` or `TlsAcceptor` freed
   its `SSL_CTX` through a function pointer after both libraries had been
