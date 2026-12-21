@@ -198,5 +198,16 @@ def test_connector_shared_by_many_connections() raises:
         assert_equal(_exchange("localhost", c, "n" * i), "ok:" + String(i))
 
 
+def test_dropping_the_last_context_keeps_openssl_usable() raises:
+    # Issue #1: freeing the last SSL_CTX called into a libssl that had
+    # already been dlclose'd, which dyld unmaps (a crash on macOS).
+    for _ in range(3):
+        var c = TlsConnector(CA)
+        var a = TlsAcceptor(CERT, KEY)
+        _ = c^
+        _ = a^
+    assert_equal(_exchange("localhost", TlsConnector(CA), "again"), "ok:5")
+
+
 def main() raises:
     TestSuite.discover_tests[__functions_in_module()]().run()

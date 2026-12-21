@@ -19,7 +19,7 @@ readable, so read until `try_read` says it would block before waiting on the
 fd again (every future in evloop does).
 """
 
-from std.ffi import OwnedDLHandle, c_char, c_int, CStringSpan
+from std.ffi import RTLD, default_rtld, OwnedDLHandle, c_char, c_int, CStringSpan
 from std.memory import ArcPointer, Pointer
 from std.sys.info import CompilationTarget
 
@@ -121,9 +121,21 @@ struct _OpenSsl(Movable):
 
     def __init__(out self) raises:
         var names = _lib_names()
+        # `RTLD_NODELETE`: the function pointers below must stay valid for
+        # the life of the process, whatever happens to these handles. Mojo
+        # destroys a value right after its last use, and calling a function
+        # pointer is not a use of the handle it came from: in
+        # `_Ctx.__deinit__`, `self.lib` (and with it both handles) was
+        # destroyed after `SSL_CTX_free` had been loaded but before it was
+        # called. glibc happened to keep the libraries mapped after
+        # `dlclose`; dyld unmaps them, so the call jumped into unmapped
+        # memory and every program that dropped its last `TlsConnector` or
+        # `TlsAcceptor` crashed on macOS (issue #1). OpenSSL isn't meant to
+        # be unloaded anyway: libcrypto registers an `atexit` handler.
+        comptime flags = default_rtld | RTLD.NODELETE
         # libcrypto first: libssl needs it, and the ERR_/X509_ calls live there.
-        self._crypto = open_library("evloop.mojo", names[1])
-        self._ssl = open_library("evloop.mojo", names[0])
+        self._crypto = open_library("evloop.mojo", names[1], flags)
+        self._ssl = open_library("evloop.mojo", names[0], flags)
         ref s = self._ssl
         ref c = self._crypto
         self.TLS_client_method = _sym[type_of(self.TLS_client_method)](

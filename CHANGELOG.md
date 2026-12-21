@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- TLS: OpenSSL is loaded with `RTLD_NODELETE`, so it stays mapped for the
+  life of the process. Dropping the last `TlsConnector` or `TlsAcceptor` freed
+  its `SSL_CTX` through a function pointer after both libraries had been
+  `dlclose`d, which crashed on macOS, where dyld unmaps them (#1).
+
 ## 0.1.0 - 2026-12-21
 
 First published version (pixi-build-mojo): flare's reactor and poll-based
