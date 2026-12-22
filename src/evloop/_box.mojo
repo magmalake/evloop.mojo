@@ -34,13 +34,13 @@ struct Pool[T: Deinitable & Movable]:
             return
 
         comptime if size_of[Self.T]() > 0:
-            var ptr = Pointer[UInt8, MutUntrackedOrigin](
+            var ptr = Pointer[UInt8, MutUnsafeUntrackedOrigin](
                 unsafe_from_address=addr
             ).unsafe_bitcast[Self.T]()
             ptr.unsafe_deinit_pointee()
             ptr.unsafe_free()
         else:
-            var raw = Pointer[UInt8, MutUntrackedOrigin](
+            var raw = Pointer[UInt8, MutUnsafeUntrackedOrigin](
                 unsafe_from_address=addr
             )
             raw.unsafe_bitcast[Self.T]().unsafe_deinit_pointee()
@@ -48,8 +48,8 @@ struct Pool[T: Deinitable & Movable]:
 
     @staticmethod
     @always_inline
-    def get_ptr(addr: Int) -> Pointer[Self.T, MutUntrackedOrigin]:
+    def get_ptr(addr: Int) -> Pointer[Self.T, MutUnsafeUntrackedOrigin]:
         """Re-materialise a typed pointer from an address."""
-        return Pointer[UInt8, MutUntrackedOrigin](
+        return Pointer[UInt8, MutUnsafeUntrackedOrigin](
             unsafe_from_address=addr
         ).unsafe_bitcast[Self.T]()

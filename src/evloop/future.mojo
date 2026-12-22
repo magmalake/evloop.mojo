@@ -221,5 +221,5 @@ struct Waker(Copyable, ImplicitlyCopyable):
 
 def _core_wake(core: Int, slot: Int, gen: Int) -> Bool:
     # The core's first word is its WakeFn (see executor._Core).
-    var fp = Pointer[WakeFn, MutUntrackedOrigin](unsafe_from_address=core)
+    var fp = Pointer[WakeFn, MutUnsafeUntrackedOrigin](unsafe_from_address=core)
     return fp[](core, slot, gen)

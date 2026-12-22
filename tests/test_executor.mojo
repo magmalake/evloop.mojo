@@ -299,7 +299,9 @@ struct Gauge(Future):
         self.started = False
 
     def poll(mut self, mut cx: Context) raises -> Poll:
-        var c = Pointer[Int, MutUntrackedOrigin](unsafe_from_address=self.cell)
+        var c = Pointer[Int, MutUnsafeUntrackedOrigin](
+            unsafe_from_address=self.cell
+        )
         if not self.started:
             self.started = True
             c[] += 1

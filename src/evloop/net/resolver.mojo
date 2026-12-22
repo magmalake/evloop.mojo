@@ -96,7 +96,9 @@ def resolve(host: String) raises -> List[IpAddr]:
             break
         iter_guard += 1
 
-        var node = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=cur)
+        var node = Pointer[UInt8, MutUnsafeUntrackedOrigin](
+            unsafe_from_address=cur
+        )
         var family = Int(
             node.unsafe_offset(ADDRINFO_AI_FAMILY_OFF)
             .unsafe_bitcast[Int32]()
@@ -161,12 +163,14 @@ def resolve_v6(host: String) raises -> List[IpAddr]:
 
 
 def _ipv4_from_sockaddr(sa_ptr: Int) -> String:
-    var sa = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=sa_ptr)
+    var sa = Pointer[UInt8, MutUnsafeUntrackedOrigin](
+        unsafe_from_address=sa_ptr
+    )
     var ntop = stack_allocation[64, UInt8]()
     for i in range(64):
         (ntop.unsafe_offset(i)).unsafe_write(0)
 
-    _ = external_call["inet_ntop", Pointer[UInt8, MutUntrackedOrigin]](
+    _ = external_call["inet_ntop", Pointer[UInt8, MutUnsafeUntrackedOrigin]](
         c_int(2),
         (sa.unsafe_offset(4)).unsafe_bitcast[NoneType](),
         ntop.unsafe_bitcast[c_char](),
@@ -187,12 +191,14 @@ def _ipv6_from_sockaddr(sa_ptr: Int) -> String:
     comptime _pm = platform_map[T=Int, ...]
     comptime AF_INET6_VAL: c_int = c_int(_pm["AF_INET6", linux=10, macos=30]())
 
-    var sa = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=sa_ptr)
+    var sa = Pointer[UInt8, MutUnsafeUntrackedOrigin](
+        unsafe_from_address=sa_ptr
+    )
     var ntop = stack_allocation[64, UInt8]()
     for i in range(64):
         (ntop.unsafe_offset(i)).unsafe_write(0)
 
-    _ = external_call["inet_ntop", Pointer[UInt8, MutUntrackedOrigin]](
+    _ = external_call["inet_ntop", Pointer[UInt8, MutUnsafeUntrackedOrigin]](
         AF_INET6_VAL,
         (sa.unsafe_offset(8)).unsafe_bitcast[NoneType](),
         ntop.unsafe_bitcast[c_char](),
