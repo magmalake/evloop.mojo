@@ -38,7 +38,7 @@ struct CancelCell(Movable):
 
     def __deinit__(deinit self):
         if self._addr != 0:
-            var p = Pointer[Int, MutUntrackedOrigin](
+            var p = Pointer[Int, MutUnsafeUntrackedOrigin](
                 unsafe_from_address=self._addr
             )
             p.unsafe_deinit_pointee()
@@ -48,7 +48,7 @@ struct CancelCell(Movable):
         """Set the cell's reason with a release store."""
         if self._addr == 0:
             return
-        var p = Pointer[Int, MutUntrackedOrigin](
+        var p = Pointer[Int, MutUnsafeUntrackedOrigin](
             unsafe_from_address=self._addr
         ).unsafe_bitcast[Scalar[DType.int64]]()
         Atomic[Int64].store[ordering=Ordering.release](p, Int64(reason))
@@ -57,7 +57,7 @@ struct CancelCell(Movable):
         """Reset the cell to ``NONE`` with a release store."""
         if self._addr == 0:
             return
-        var p = Pointer[Int, MutUntrackedOrigin](
+        var p = Pointer[Int, MutUnsafeUntrackedOrigin](
             unsafe_from_address=self._addr
         ).unsafe_bitcast[Scalar[DType.int64]]()
         Atomic[Int64].store[ordering=Ordering.release](
@@ -89,7 +89,7 @@ struct Cancel(Copyable, ImplicitlyCopyable):
         """Return True once the cell is non-zero (acquire load)."""
         if self._addr == 0:
             return False
-        var p = Pointer[Int, MutUntrackedOrigin](
+        var p = Pointer[Int, MutUnsafeUntrackedOrigin](
             unsafe_from_address=self._addr
         ).unsafe_bitcast[Scalar[DType.int64]]()
         return Atomic[Int64].load[ordering=Ordering.acquire](p) != Int64(
@@ -100,7 +100,7 @@ struct Cancel(Copyable, ImplicitlyCopyable):
         """Return the reason code currently in the cell (acquire load)."""
         if self._addr == 0:
             return CancelReason.NONE
-        var p = Pointer[Int, MutUntrackedOrigin](
+        var p = Pointer[Int, MutUnsafeUntrackedOrigin](
             unsafe_from_address=self._addr
         ).unsafe_bitcast[Scalar[DType.int64]]()
         return Int(Atomic[Int64].load[ordering=Ordering.acquire](p))

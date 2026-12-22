@@ -66,8 +66,8 @@ struct _Cell[J: Job](Movable):
 
 
 @always_inline
-def _atomic(p: Pointer[Int64, _]) -> Pointer[Scalar[DType.int64], MutUntrackedOrigin]:
-    return Pointer[Scalar[DType.int64], MutUntrackedOrigin](
+def _atomic(p: Pointer[Int64, _]) -> Pointer[Scalar[DType.int64], MutUnsafeUntrackedOrigin]:
+    return Pointer[Scalar[DType.int64], MutUnsafeUntrackedOrigin](
         unsafe_from_address=Int(p)
     )
 

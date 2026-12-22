@@ -24,12 +24,14 @@ def monotonic_now_ms() -> Int:
     var ts = stack_allocation[2, Int64]()
     ts[unsafe_offset=0] = Int64(0)
     ts[unsafe_offset=1] = Int64(0)
-    var ts_ext = Pointer[Int64, MutUntrackedOrigin](unsafe_from_address=Int(ts))
+    var ts_ext = Pointer[Int64, MutUnsafeUntrackedOrigin](
+        unsafe_from_address=Int(ts)
+    )
     _ = external_call[
         "clock_gettime",
         Int32,
         Int32,
-        Pointer[Int64, MutUntrackedOrigin],
+        Pointer[Int64, MutUnsafeUntrackedOrigin],
     ](_CLOCK_MONOTONIC, ts_ext)
     return (
         Int(ts[unsafe_offset=0]) * 1000 + Int(ts[unsafe_offset=1]) // 1_000_000

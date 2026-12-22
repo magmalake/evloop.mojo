@@ -76,7 +76,7 @@ def _c_string(addr: Int) -> String:
     return String(
         StringSpan(
             unsafe_from_utf8=CStringSpan(
-                unsafe_from_ptr=Pointer[c_char, MutUntrackedOrigin](
+                unsafe_from_ptr=Pointer[c_char, MutUnsafeUntrackedOrigin](
                     unsafe_from_address=addr
                 )
             )

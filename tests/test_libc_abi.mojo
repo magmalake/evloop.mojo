@@ -98,13 +98,13 @@ def _threads_start(arg: _OpaquePtr) -> _OpaquePtr:
 
 def _threads_spawn_join() -> c_int:
     var tid = UInt64(0)
-    var tid_ptr = Pointer[UInt64, MutUntrackedOrigin](
+    var tid_ptr = Pointer[UInt64, MutUnsafeUntrackedOrigin](
         unsafe_from_address=Int(Pointer(to=tid))
     )
     var rc = external_call[
         "pthread_create",
         c_int,
-        Pointer[UInt64, MutUntrackedOrigin],
+        Pointer[UInt64, MutUnsafeUntrackedOrigin],
         Int,
         def(_OpaquePtr) thin -> _OpaquePtr,
         _OpaquePtr,

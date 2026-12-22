@@ -219,7 +219,7 @@ def _read_ip_from_sockaddr(buf: Pointer[UInt8, _]) raises -> String:
         ntop_buf.unsafe_offset(i).unsafe_write(0)
 
     # inet_ntop(AF_INET, &sin_addr, dst, dst_len) — sin_addr is at offset 4
-    _ = external_call["inet_ntop", Pointer[UInt8, MutUntrackedOrigin]](
+    _ = external_call["inet_ntop", Pointer[UInt8, MutUnsafeUntrackedOrigin]](
         AF_INET,
         buf.unsafe_offset(4).unsafe_bitcast[NoneType](),
         ntop_buf.unsafe_bitcast[c_char](),
@@ -246,7 +246,7 @@ def _read_ipv6_from_sockaddr(buf: Pointer[UInt8, _]) raises -> String:
         ntop_buf.unsafe_offset(i).unsafe_write(0)
 
     # inet_ntop(AF_INET6, &sin6_addr, dst, dst_len) — sin6_addr at offset 8
-    _ = external_call["inet_ntop", Pointer[UInt8, MutUntrackedOrigin]](
+    _ = external_call["inet_ntop", Pointer[UInt8, MutUnsafeUntrackedOrigin]](
         AF_INET6,
         buf.unsafe_offset(8).unsafe_bitcast[NoneType](),
         ntop_buf.unsafe_bitcast[c_char](),
@@ -278,7 +278,7 @@ def _get_family_from_sockaddr(buf: Pointer[UInt8, _]) -> c_int:
 
 @always_inline
 def _strerror(code: c_int) -> String:
-    var ptr = external_call["strerror", Pointer[UInt8, MutUntrackedOrigin]](
+    var ptr = external_call["strerror", Pointer[UInt8, MutUnsafeUntrackedOrigin]](
         code
     )
     if ptr[unsafe_offset=0] == 0:
@@ -496,13 +496,13 @@ def _freeaddrinfo(head: Int):
     if head == 0:
         return
     _ = external_call["freeaddrinfo", NoneType](
-        Pointer[NoneType, MutUntrackedOrigin](unsafe_from_address=head)
+        Pointer[NoneType, MutUnsafeUntrackedOrigin](unsafe_from_address=head)
     )
 
 
 @always_inline
 def _gai_strerror(code: c_int) -> String:
-    var ptr = external_call["gai_strerror", Pointer[UInt8, MutUntrackedOrigin]](
+    var ptr = external_call["gai_strerror", Pointer[UInt8, MutUnsafeUntrackedOrigin]](
         code
     )
     if ptr[unsafe_offset=0] == 0:

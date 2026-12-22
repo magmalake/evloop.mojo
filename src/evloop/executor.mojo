@@ -92,8 +92,8 @@ def _free_thunk[F: Future](box: Int):
 
 
 @always_inline
-def _head(box: Int) -> Pointer[_BoxHead, MutUntrackedOrigin]:
-    return Pointer[_BoxHead, MutUntrackedOrigin](unsafe_from_address=box)
+def _head(box: Int) -> Pointer[_BoxHead, MutUnsafeUntrackedOrigin]:
+    return Pointer[_BoxHead, MutUnsafeUntrackedOrigin](unsafe_from_address=box)
 
 
 # ── The core: slots, reactor, timers ─────────────────────────────────────────
