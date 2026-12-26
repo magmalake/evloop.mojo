@@ -9,6 +9,7 @@ from std.testing import (
 )
 
 from evloop._box import Pool
+from evloop._libc import IPPROTO_TCP, TCP_NODELAY
 from evloop.executor import Executor, JoinAll, JoinHandle, block_on, spawn
 from evloop.future import Context, Future, Poll
 from evloop.http import (
@@ -23,7 +24,7 @@ from evloop.http import (
 )
 from evloop.http.message import str_index
 from evloop.net.address import SocketAddr
-from evloop.net.tcp import TcpListener, TcpStream
+from evloop.net.tcp import TcpListener, TcpStream, _set_int_opt
 from evloop.time import Timeout
 from evloop.tls import TlsAccept, TlsAcceptor, TlsConnector
 
@@ -225,6 +226,9 @@ struct ConnHandler(Future):
     var _served: Int
 
     def __init__(out self, var s: TcpStream, acceptor: Optional[TlsAcceptor]) raises:
+        # As real servers do. With Nagle's delay, `/early`'s answer can wait
+        # behind the TLS session tickets, and closing then discards it.
+        _ = _set_int_opt(s.fd(), IPPROTO_TCP, TCP_NODELAY, 1)
         if acceptor:
             self._tls = TlsAccept(s^, acceptor.value())
             self._conn = None
