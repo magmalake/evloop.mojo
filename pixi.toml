@@ -20,6 +20,11 @@ test = "sh scripts/test.sh"
 [package]
 name = "evloop-mojo"
 version = "0.1.2"
+description = "Poll-based futures and a single-threaded executor over epoll/kqueue, extracted from flare."
+homepage = "https://magmalake.dev"
+repository = "https://github.com/magmalake/evloop.mojo"
+license = "Apache-2.0"
+license-file = "LICENSE"
 
 [package.build]
 backend = { name = "pixi-build-mojo", version = "0.3.*" }
