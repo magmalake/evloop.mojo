@@ -1,10 +1,12 @@
 """TCP futures: connect, accept, write, read, on one executor."""
 
+from std.sys.info import CompilationTarget
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
+from evloop._time import monotonic_now_ms
 from evloop.executor import Executor, JoinHandle, block_on
 from evloop.future import Context, Future, Poll
-from evloop.net.address import SocketAddr
+from evloop.net.address import IpAddr, SocketAddr
 from evloop.net.dns import Resolve
 from evloop.offload import Job, Offload
 from evloop.net.tcp import (
@@ -16,6 +18,7 @@ from evloop.net.tcp import (
     TcpStream,
     WriteAll,
 )
+from evloop.time import Timeout
 
 
 struct EchoOnce(Future):
@@ -153,6 +156,64 @@ def test_connect_refused_raises() raises:
         _ = block_on(Connect(addr))
 
 
+struct Blackhole(Movable):
+    """An address that never answers: a listener whose queue of connections is full and never accepted, so the kernel drops every further SYN.
+    """
+
+    var addr: SocketAddr
+    var _l: TcpListener
+    var _held: List[JoinHandle[Connect]]
+    var _ex: Executor
+
+    def __init__(out self) raises:
+        self._l = TcpListener(SocketAddr.localhost(0), backlog=1)
+        self.addr = self._l.local_addr()
+        self._held = List[JoinHandle[Connect]]()
+        self._ex = Executor()
+        for _ in range(16):
+            self._held.append(self._ex.spawn(Connect(self.addr)))
+        for _ in range(5):
+            self._ex.turn(20)
+
+
+def test_connect_is_not_done_before_the_peer_answers() raises:
+    var hole = Blackhole()
+    # `Timeout` polls once more at its deadline, with the connect pending.
+    with assert_raises(contains="timed out after 100 ms"):
+        _ = block_on(Timeout[Connect](Connect(hole.addr), 100))
+    _ = hole^
+
+
+def test_connect_host_times_out_clearly() raises:
+    var hole = Blackhole()
+    with assert_raises(
+        contains="connect " + String(hole.addr) + ": timed out after 100 ms"
+    ):
+        _ = block_on(ConnectHost("127.0.0.1", hole.addr.port, attempt_ms=100))
+    _ = hole^
+
+
+def test_connect_host_skips_an_address_that_never_answers() raises:
+    var hole = Blackhole()
+    # A second loopback address, answering on the same port.
+    var second = "127.0.0.2"
+    comptime if CompilationTarget.is_macos():
+        second = "::1"  # the only other one there without configuring it
+    var good = SocketAddr(IpAddr.parse(second), hole.addr.port)
+    var l = TcpListener(good)
+    var c = ConnectHost("two-addresses.invalid", good.port, attempt_ms=100)
+    c._resolve = None  # as if the name had resolved to these
+    c._addrs = [hole.addr.ip, hole.addr.ip, good.ip]
+    var t0 = monotonic_now_ms()
+    var s = block_on(c^)
+    var ms = monotonic_now_ms() - t0
+    assert_equal(String(s.peer()), String(good))
+    assert_true(s.try_write("x".as_bytes()) == 1, "connected")
+    assert_true(ms >= 200 and ms < 2000, "took " + String(ms) + " ms")
+    _ = l^
+    _ = hole^
+
+
 struct ConnectHostRoundtrip(Future):
     """ConnectHost to localhost by name, then the same exchange as Roundtrip."""
 
@@ -228,7 +289,6 @@ struct SleepJob(Job):
 
 
 def test_offloads_run_in_parallel() raises:
-    from evloop._time import monotonic_now_ms
     from evloop.executor import join_all
 
     var t0 = monotonic_now_ms()

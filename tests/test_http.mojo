@@ -9,6 +9,7 @@ from std.testing import (
 )
 
 from evloop._box import Pool
+from evloop._libc import IPPROTO_TCP, TCP_NODELAY
 from evloop.executor import Executor, JoinAll, JoinHandle, block_on, spawn
 from evloop.future import Context, Future, Poll
 from evloop.http import (
@@ -23,7 +24,7 @@ from evloop.http import (
 )
 from evloop.http.message import str_index
 from evloop.net.address import SocketAddr
-from evloop.net.tcp import TcpListener, TcpStream
+from evloop.net.tcp import TcpListener, TcpStream, _set_int_opt
 from evloop.time import Timeout
 from evloop.tls import TlsAccept, TlsAcceptor, TlsConnector
 
@@ -206,7 +207,9 @@ def _respond(path: String, body: List[UInt8]) raises -> Tuple[List[UInt8], Bool]
 struct ConnHandler(Future):
     """Serve requests on one connection until the client closes it.
 
-    Paths: see `_respond`; `/drop` closes without answering, and a path
+    Paths: see `_respond`; `/drop` closes without answering; `/early` answers
+    403 and closes, and `/early-drop` closes, both as soon as the head is in,
+    with the body still on its way; and a path
     ending in `?die-next` arms the connection to close, unanswered, on
     receiving its next request (a pooled connection that died).
     """
@@ -223,6 +226,9 @@ struct ConnHandler(Future):
     var _served: Int
 
     def __init__(out self, var s: TcpStream, acceptor: Optional[TlsAcceptor]) raises:
+        # As real servers do. With Nagle's delay, `/early`'s answer can wait
+        # behind the TLS session tickets, and closing then discards it.
+        _ = _set_int_opt(s.fd(), IPPROTO_TCP, TCP_NODELAY, 1)
         if acceptor:
             self._tls = TlsAccept(s^, acceptor.value())
             self._conn = None
@@ -257,6 +263,16 @@ struct ConnHandler(Future):
             var end = _find(self._buf, "\r\n\r\n")
             if end >= 0:
                 var head = String(unsafe_from_utf8=Span(self._buf)[:end])
+                if str_index(head, " /early-drop ") > 0:
+                    return Poll.ready()
+                if str_index(head, " /early ") > 0:
+                    self._buf.clear()
+                    self._out = List[UInt8](
+                        "HTTP/1.1 403 Forbidden\r\nContent-Length: 6\r\n\r\ndenied".as_bytes()
+                    )
+                    self._at = 0
+                    self._close_after = True
+                    continue
                 var cl = 0
                 var i = str_index(head, "Content-Length: ")
                 if i >= 0:
@@ -444,6 +460,49 @@ def test_server_dropping_connection_raises() raises:
     var pool = HttpPool()
     with assert_raises(contains="closed before"):
         _ = s.run(HttpCall(pool, HttpRequest.get(s.base + "/drop")))
+
+
+def _put(url: String) raises -> HttpRequest:
+    """A PUT too large for the socket buffers of a server that stopped reading.
+    """
+    return HttpRequest(
+        "PUT", url, List[Header](), List[UInt8](length=32 << 20, fill=7)
+    )
+
+
+def _check_early_answer(tls: Bool) raises:
+    var s = Serve(tls=tls)
+    var pool = HttpPool(tls=TlsConnector(CA)) if tls else HttpPool()
+    for i in range(5):
+        # On a fresh connection, then on reused ones.
+        if i > 0:
+            _ = s.run(HttpCall(pool, HttpRequest.get(s.base + "/len/1")))
+        var before = s.accepted()
+        var r = s.run(HttpCall(pool, _put(s.base + "/early")))
+        assert_equal(r.status, 403)
+        assert_equal(r.text(), "denied")
+        assert_equal(pool.idle_count(), 0, "half a request was sent on it")
+        assert_equal(
+            s.accepted() - before, 1 if i == 0 else 0, "it is not resent"
+        )
+
+
+def test_answer_before_the_body_is_sent() raises:
+    _check_early_answer(tls=False)
+
+
+def test_https_answer_before_the_body_is_sent() raises:
+    _check_early_answer(tls=True)
+
+
+def test_close_before_the_body_is_sent_raises_the_write_error() raises:
+    var s = Serve()
+    with assert_raises(contains="send to"):
+        _ = s.run(HttpCall(HttpPool(), _put(s.base + "/early-drop")))
+    var t = Serve(tls=True)
+    var pool = HttpPool(tls=TlsConnector(CA))
+    with assert_raises(contains="evloop.tls: write"):
+        _ = t.run(HttpCall(pool, _put(t.base + "/early-drop")))
 
 
 def test_timeout_bounds_a_call() raises:
