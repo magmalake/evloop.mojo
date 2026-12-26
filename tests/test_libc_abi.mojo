@@ -13,6 +13,8 @@ from std.testing import TestSuite, assert_equal, assert_true
 from evloop import Job, Offload, Sleep, block_on
 from evloop._thread import _OpaquePtr
 from evloop.net import Resolve
+from evloop.net.address import SocketAddr
+from evloop.net.tcp import Connect, TcpListener
 from evloop._libc import _close, _recv, _send, _socketpair, MSG_DONTWAIT
 from evloop._time import monotonic_now_ms
 
@@ -44,6 +46,10 @@ def _dista_getsockopt(
     return external_call["getsockopt", Int32](
         fd, level, name, value, length_addr
     )
+
+
+def _dista_poll(fds_addr: Int, nfds: Int, timeout_ms: Int32) -> Int32:
+    return external_call["poll", Int32](fds_addr, nfds, timeout_ms)
 
 
 def _dista_socketpair() -> Array[c_int, 2]:
@@ -133,18 +139,24 @@ def test_both_declarations_in_one_binary() raises:
     assert_equal(_dista_recv(fds[0], Int(Pointer(to=got)), 1, 0), 1)
     assert_equal(got, UInt8(5))
     assert_true(_dista_fcntl(fds[0], c_int(3), c_int(0)) >= 0)  # F_GETFL
+    var pfd: Array[Int32, 2] = [Int32(fds[0]), Int32(4)]  # POLLOUT
+    assert_equal(_dista_poll(Int(pfd.unsafe_ptr()), 1, 0), 1)
+    assert_true(pfd[1] != 4, "revents set")
     assert_equal(_morca_pipe_read(), 1)
     assert_true(_dista_clock() > 0)
     assert_true(_objectstore_clock() > 0)
     _ = _close(fds[0])
     _ = _close(fds[1])
     # Ours, in the same program.
+    var listener = TcpListener(SocketAddr.localhost(0))
     var ours = Array[c_int, 2](fill=-1)
     assert_equal(_socketpair(ours), c_int(0))
     _ = _send(ours[1], Pointer(to=b), 1, MSG_DONTWAIT)
     assert_equal(_recv(ours[0], Pointer(to=got), 1, MSG_DONTWAIT), 1)
     _ = _close(ours[0])
     _ = _close(ours[1])
+    _ = block_on(Connect(listener.local_addr()))
+    _ = listener^  # listening until here
     _ = block_on(Sleep(1))
     assert_true(monotonic_now_ms() > 0)
     assert_equal(len(block_on(Resolve("localhost"))) >= 1, True)

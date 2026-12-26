@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- A connect attempt that times out counts as failed: `ConnectHost` and
+  `HttpCall` go on to the next address, and the error says
+  `timed out after N ms`. It was taken for a successful connect.
+- `HttpCall` returns the answer of a server that replies and closes before the
+  whole request is sent. It raised "Broken pipe".
+
 ## 0.1.2 - 2026-12-25
 
 ## 0.1.1 - 2026-12-21

@@ -39,6 +39,7 @@ from .._libc import (
     _getsockopt,
     _inet_pton,
     _listen,
+    _poll,
     _read_ip_from_sockaddr,
     _read_ipv6_from_sockaddr,
     _read_port_from_sockaddr,
@@ -109,6 +110,9 @@ def _new_socket(family: c_int) raises -> c_int:
     if SO_NOSIGPIPE != c_int(0):  # macOS; Linux passes MSG_NOSIGNAL per send
         _ = _set_int_opt(fd, SOL_SOCKET, SO_NOSIGPIPE, 1)
     return fd
+
+
+comptime _POLLOUT = 4  # the same on Linux and macOS
 
 
 # ── TcpStream ────────────────────────────────────────────────────────────────
@@ -191,8 +195,19 @@ struct TcpStream(Movable):
         if _shutdown(self._fd, SHUT_WR) < 0:
             raise _errno_error("shutdown")
 
+    def connect_finished(self) -> Bool:
+        """Whether a non-blocking connect is over, for better or worse: `connect_error` then says which.
+        """
+        # struct pollfd: int fd, short events, short revents.
+        var p: Array[Int32, 2] = [Int32(self._fd), Int32(_POLLOUT)]
+        var n = _poll(p.unsafe_ptr().unsafe_bitcast[UInt8](), 1, 0)
+        _ = p^
+        return n > 0
+
     def connect_error(self) -> Int:
-        """`SO_ERROR`: 0 once a non-blocking connect succeeded, else its errno.
+        """`SO_ERROR`: once `connect_finished`, 0 if a non-blocking connect succeeded, else its errno.
+
+        It is 0 while the connect is still in progress, too.
         """
         var err = c_int(0)
         var n = c_uint(4)
@@ -257,9 +272,10 @@ struct Connect(Future):
             self._state = _C_WAIT
             return Poll.writable(fd)
         if self._state == _C_WAIT:
-            var err = self._stream.value().connect_error()
-            if err == Int(ErrNo.EINPROGRESS.value):
+            # A poll for another reason (a deadline, a wake) proves nothing.
+            if not self._stream.value().connect_finished():
                 return Poll.writable(self._stream.value().fd())
+            var err = self._stream.value().connect_error()
             if err != 0:
                 raise Error(
                     "connect "

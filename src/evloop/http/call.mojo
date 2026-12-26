@@ -24,6 +24,10 @@ seconds). The pool drops idle connections past `idle_timeout_ms` and ones a
 probe read finds closed; if a reused connection still fails before any byte
 of the response arrives, an idempotent request is sent once more on a fresh
 connection.
+
+A server may answer before it has read the whole request (a 403 to a large
+upload) and close: when writing fails, the answer that came is the result, and
+the write's error is raised only if there is none.
 """
 
 from std.memory import ArcPointer
@@ -196,6 +200,19 @@ struct HttpCall(Future):
             and self._req.idempotent()
         )
 
+    def _answered_early(mut self) -> Bool:
+        """After a failed write: whether a whole response arrived before the connection died.
+        """
+        while True:
+            try:
+                var n = self._conn.value().try_read_into(self._buf, 65536)
+                if n < 0:
+                    return False  # the connection is dead: no more will come
+                if self._parser.feed(self._buf, n == 0):
+                    return True
+            except:
+                return False
+
     def _restart_fresh(mut self):
         self._conn = None  # closes it
         self._parser = ResponseParser(head_request=self._req.method == "HEAD")
@@ -249,6 +266,10 @@ struct HttpCall(Future):
                 try:
                     n = self._conn.value().try_write(Span(self._wire)[self._at :])
                 except e:
+                    if self._answered_early():
+                        self._conn = None  # half a request went out on it
+                        self._state = _DONE
+                        return Poll.ready()
                     if self._may_retry():
                         self._restart_fresh()
                         continue
