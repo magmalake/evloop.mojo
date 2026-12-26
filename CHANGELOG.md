@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.3 - 2026-12-26
+
 ### Fixed
 
 - A connect attempt that times out counts as failed: `ConnectHost` and
