@@ -5,7 +5,8 @@ From flare (MIT, Ehsan M. Kermani) via flare_mlake 0.16.0 (`net/address.mojo`), 
 
 from std.format import Writable, Writer
 from std.memory import Pointer, stack_allocation
-from std.ffi import external_call, c_uint, c_char, CStringSpan
+import libc
+from std.ffi import c_uint, c_char, CStringSpan
 
 from .._libc import AF_INET, AF_INET6, _inet_pton
 
@@ -47,11 +48,9 @@ struct IpAddr(Copyable, Equatable, ImplicitlyCopyable, Writable):
             var ntop = stack_allocation[64, UInt8]()
             for i in range(64):
                 ntop.unsafe_offset(i).unsafe_write(0)
-            _ = external_call[
-                "inet_ntop", Pointer[UInt8, MutUnsafeUntrackedOrigin]
-            ](
+            _ = libc.inet_ntop(
                 AF_INET,
-                ip4.unsafe_bitcast[NoneType](),
+                ip4,
                 ntop.unsafe_bitcast[c_char](),
                 c_uint(64),
             )
@@ -76,11 +75,9 @@ struct IpAddr(Copyable, Equatable, ImplicitlyCopyable, Writable):
             var ntop = stack_allocation[64, UInt8]()
             for i in range(64):
                 ntop.unsafe_offset(i).unsafe_write(0)
-            _ = external_call[
-                "inet_ntop", Pointer[UInt8, MutUnsafeUntrackedOrigin]
-            ](
+            _ = libc.inet_ntop(
                 AF_INET6,
-                ip6.unsafe_bitcast[NoneType](),
+                ip6,
                 ntop.unsafe_bitcast[c_char](),
                 c_uint(64),
             )

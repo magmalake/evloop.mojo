@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The C functions are declared in the
+  [`libc`](https://github.com/magmalake/libc.mojo) package instead of here. A
+  program that declares `send`, `recv`, `connect`, `poll`, `getaddrinfo`,
+  `pthread_create` or the others with an `Int` where C has a pointer has to call
+  `libc` too: Mojo allows one declaration of a C function in a program.
+
 ## 0.1.3 - 2026-12-26
 
 ### Fixed

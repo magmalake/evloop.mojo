@@ -5,7 +5,8 @@ the eventfd/pipe wrappers, which evloop does not use (its wakeup channel is a
 socketpair; see _libc.mojo).
 """
 
-from std.ffi import external_call, c_int
+import libc
+from std.ffi import c_int
 from std.memory import Pointer
 from std.sys.info import CompilationTarget
 
@@ -243,7 +244,7 @@ def _kevent_read_udata(buf: Pointer[UInt8, _]) -> UInt64:
 @always_inline
 def _epoll_create1(flags: c_int) -> c_int:
     comptime if CompilationTarget.is_linux():
-        return external_call["epoll_create1", c_int](flags)
+        return libc.epoll_create1(flags)
     else:
         return c_int(-1)
 
@@ -253,8 +254,8 @@ def _epoll_ctl(
     epfd: c_int, op: c_int, fd: c_int, event: Pointer[UInt8, _]
 ) -> c_int:
     comptime if CompilationTarget.is_linux():
-        return external_call["epoll_ctl", c_int](
-            epfd, op, fd, event.unsafe_bitcast[NoneType]()
+        return libc.epoll_ctl(
+            epfd, op, fd, event
         )
     else:
         return c_int(-1)
@@ -263,13 +264,13 @@ def _epoll_ctl(
 @always_inline
 def _epoll_wait(
     epfd: c_int,
-    events: Pointer[UInt8, _],
+    events: MutPointer[UInt8, _],
     maxevents: c_int,
     timeout_ms: c_int,
 ) -> c_int:
     comptime if CompilationTarget.is_linux():
-        return external_call["epoll_wait", c_int](
-            epfd, events.unsafe_bitcast[NoneType](), maxevents, timeout_ms
+        return libc.epoll_wait(
+            epfd, events, maxevents, timeout_ms
         )
     else:
         return c_int(-1)
@@ -281,7 +282,7 @@ def _epoll_wait(
 @always_inline
 def _kqueue() -> c_int:
     comptime if CompilationTarget.is_macos():
-        return external_call["kqueue", c_int]()
+        return libc.kqueue()
     else:
         return c_int(-1)
 
@@ -291,17 +292,17 @@ def _kevent_no_timeout(
     kq: c_int,
     changelist: Pointer[UInt8, _],
     nchanges: c_int,
-    eventlist: Pointer[UInt8, _],
+    eventlist: MutPointer[UInt8, _],
     nevents: c_int,
 ) -> c_int:
     comptime if CompilationTarget.is_macos():
-        return external_call["kevent", c_int](
+        return libc.kevent(
             kq,
-            changelist.unsafe_bitcast[NoneType](),
+            Optional(changelist.as_imm()),
             nchanges,
-            eventlist.unsafe_bitcast[NoneType](),
+            Optional(eventlist),
             nevents,
-            Int(0),
+            Optional[ImmPointer[UInt8, ImmUnsafeUntrackedOrigin]](None),
         )
     else:
         return c_int(-1)
@@ -312,18 +313,18 @@ def _kevent(
     kq: c_int,
     changelist: Pointer[UInt8, _],
     nchanges: c_int,
-    eventlist: Pointer[UInt8, _],
+    eventlist: MutPointer[UInt8, _],
     nevents: c_int,
     timeout: Pointer[UInt8, _],
 ) -> c_int:
     comptime if CompilationTarget.is_macos():
-        return external_call["kevent", c_int](
+        return libc.kevent(
             kq,
-            changelist.unsafe_bitcast[NoneType](),
+            Optional(changelist.as_imm()),
             nchanges,
-            eventlist.unsafe_bitcast[NoneType](),
+            Optional(eventlist),
             nevents,
-            Int(timeout),
+            Optional(timeout.as_imm()),
         )
     else:
         return c_int(-1)

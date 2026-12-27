@@ -147,7 +147,7 @@ struct TcpStream(Movable):
             raise _errno_error("getsockname")
         return _socket_addr(buf.unsafe_ptr())
 
-    def try_read(mut self, buf: Pointer[UInt8, _], size: Int) raises -> Int:
+    def try_read(mut self, buf: MutPointer[UInt8, _], size: Int) raises -> Int:
         """One non-blocking `recv`: bytes read (> 0), 0 at EOF, or -1 when it would block.
         """
         while True:

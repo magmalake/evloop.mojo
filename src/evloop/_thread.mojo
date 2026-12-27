@@ -2,15 +2,12 @@
 
 From flare's `runtime/_thread.mojo` (MIT, Ehsan M. Kermani) via flare_mlake
 0.16.0, cut down to dedicated pthreads: no AsyncRT task backend and no CPU
-pinning. `pthread_create`/`pthread_join` are declared as threads.mojo declares
-them (`Int` attr and retval), since Mojo allows one signature per C symbol.
+pinning. The C functions are declared in the `libc` package.
 """
 
 from std.collections import Optional
-from std.ffi import (
-    external_call,
-    c_int,
-)
+import libc
+from std.ffi import c_int
 from std.memory import Pointer
 from std.sys.info import CompilationTarget
 
@@ -42,24 +39,8 @@ struct ThreadHandle(Movable):
     ](arg: _OpaquePtr,) raises -> ThreadHandle:
         """Spawn a dedicated OS thread (pthread) that runs ``start(arg)``."""
         var tid = UInt64(0)
-        var tid_addr = Int(Pointer[UInt64, _](to=tid))
-        var tid_ptr = Pointer[UInt64, MutUnsafeUntrackedOrigin](
-            unsafe_from_address=tid_addr
-        )
-
-        # attr == NULL means default thread attributes (PTHREAD_CREATE_JOINABLE).
-        # An `Int`, as threads.mojo declares it: Mojo allows one signature per
-        # C symbol in a program, and consumers link both.
-        var null_attr = 0
-
-        var rc = external_call[
-            "pthread_create",
-            c_int,
-            Pointer[UInt64, MutUnsafeUntrackedOrigin],  # thread*
-            Int,  # attr*
-            def(_OpaquePtr) thin -> _OpaquePtr,  # start routine
-            _OpaquePtr,  # arg
-        ](tid_ptr, null_attr, start, arg)
+        # No attributes: the defaults, which include PTHREAD_CREATE_JOINABLE.
+        var rc = libc.pthread_create(Pointer(to=tid), start, arg)
 
         if rc != c_int(0):
             raise Error("pthread_create failed with rc=" + String(Int(rc)))
@@ -69,13 +50,7 @@ struct ThreadHandle(Movable):
         """Wait for the thread to finish."""
         if self._thread_id == 0:
             return
-        var null_retval = 0  # an `Int`: see spawn_os
-        var rc = external_call[
-            "pthread_join",
-            c_int,
-            UInt64,  # thread
-            Int,  # retval** (NULL)
-        ](self._thread_id, null_retval)
+        var rc = libc.pthread_join(self._thread_id)
         if rc != c_int(0):
             raise Error("pthread_join failed with rc=" + String(Int(rc)))
         self._thread_id = UInt64(0)
@@ -84,7 +59,7 @@ struct ThreadHandle(Movable):
         """Detach the thread so the OS reclaims it when it exits."""
         if self._thread_id == 0:
             return
-        var rc = external_call["pthread_detach", c_int, UInt64](self._thread_id)
+        var rc = libc.pthread_detach(self._thread_id)
         if rc != c_int(0):
             raise Error("pthread_detach failed with rc=" + String(Int(rc)))
         self._thread_id = UInt64(0)
@@ -95,7 +70,7 @@ struct ThreadHandle(Movable):
 @always_inline
 def current_thread_id() -> UInt64:
     """Return the OS thread id of the calling thread (pthread_self)."""
-    return external_call["pthread_self", UInt64]()
+    return libc.pthread_self()
 
 
 def num_cpus() -> Int:
@@ -103,16 +78,12 @@ def num_cpus() -> Int:
     comptime _SC_NPROCESSORS_ONLN_LINUX: c_int = 84
     comptime _SC_NPROCESSORS_ONLN_MACOS: c_int = 58
     comptime if CompilationTarget.is_linux():
-        var rc = external_call["sysconf", Int, c_int](
-            _SC_NPROCESSORS_ONLN_LINUX
-        )
+        var rc = Int(libc.sysconf(_SC_NPROCESSORS_ONLN_LINUX))
         if rc <= 0:
             return 1
         return rc
     else:
-        var rc = external_call["sysconf", Int, c_int](
-            _SC_NPROCESSORS_ONLN_MACOS
-        )
+        var rc = Int(libc.sysconf(_SC_NPROCESSORS_ONLN_MACOS))
         if rc <= 0:
             return 1
         return rc
