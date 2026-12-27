@@ -1,7 +1,8 @@
 """One connection type over plain TCP or TLS, for the HTTP client (and test servers).
 """
 
-from std.ffi import c_int
+import libc
+from std.ffi import c_int, c_pid_t
 
 from ..future import Poll
 from ..net.tcp import TcpStream
@@ -18,17 +19,26 @@ struct Conn(Movable):
 
     var _tcp: Optional[TcpStream]
     var _tls: Optional[TlsStream]
+    var _pid: c_pid_t
 
     def __init__(out self, var tcp: TcpStream):
         self._tcp = tcp^
         self._tls = None
+        self._pid = libc.getpid()
 
     def __init__(out self, var tls: TlsStream):
         self._tcp = None
         self._tls = tls^
+        self._pid = libc.getpid()
 
     def is_tls(self) -> Bool:
         return Bool(self._tls)
+
+    def inherited(self) -> Bool:
+        """Whether another process opened it, before a `fork`. That process
+        still uses it, so all this one may do is drop it: that closes its own
+        descriptor and sends nothing."""
+        return self._pid != libc.getpid()
 
     def fd(self) -> c_int:
         if self._tls:

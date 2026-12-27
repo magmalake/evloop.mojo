@@ -25,6 +25,9 @@ probe read finds closed; if a reused connection still fails before any byte
 of the response arrives, an idempotent request is sent once more on a fresh
 connection.
 
+A forked child drops the connections its parent pooled and opens its own: on a
+shared one, the two would read each other's responses.
+
 A server may answer before it has read the whole request (a 403 to a large
 upload) and close: when writing fails, the answer that came is the result, and
 the write's error is raised only if there is none.
@@ -74,6 +77,12 @@ struct _PoolState(Movable):
         _ = self.conns.pop(i)
         _ = self.since.pop(i)
 
+    def _drop_inherited(mut self):
+        """In a child just forked, drops the parent's connections."""
+        for i in range(len(self.conns) - 1, -1, -1):
+            if self.conns[i].inherited():
+                self._drop(i)
+
 
 struct HttpPool(Copyable, ImplicitlyCopyable, Movable):
     """Idle keep-alive connections by scheme, host and port; copies share one pool.
@@ -99,6 +108,7 @@ struct HttpPool(Copyable, ImplicitlyCopyable, Movable):
     def take(self, key: String) -> Optional[Conn]:
         """The most recently pooled live connection for `key`, if any."""
         ref s = self._s[]
+        s._drop_inherited()
         var now = monotonic_now_ms()
         var i = len(s.keys) - 1
         while i >= 0:
@@ -119,7 +129,8 @@ struct HttpPool(Copyable, ImplicitlyCopyable, Movable):
 
     def put(self, key: String, var conn: Conn):
         ref s = self._s[]
-        if s.max_idle <= 0:
+        s._drop_inherited()
+        if s.max_idle <= 0 or conn.inherited():
             return
         if len(s.keys) >= s.max_idle:
             s._drop(0)  # the oldest
@@ -140,7 +151,9 @@ struct HttpPool(Copyable, ImplicitlyCopyable, Movable):
         self._s[].opened += 1
 
     def idle_count(self) -> Int:
-        return len(self._s[].keys)
+        ref s = self._s[]
+        s._drop_inherited()
+        return len(s.keys)
 
     def stats(self) -> Tuple[Int, Int]:
         """`(connections opened, requests sent on a reused connection)`."""
