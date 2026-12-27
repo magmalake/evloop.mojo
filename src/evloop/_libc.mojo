@@ -1,14 +1,12 @@
 """Internal libc socket bindings — not part of the public API.
 
-From flare (MIT, Ehsan M. Kermani) via flare_mlake 0.16.0: every C symbol is
-declared exactly as flare_mlake, dista and morca declare it, because Mojo
-allows one signature per C symbol in a program. `read(2)`/`write(2)` are
-deliberately absent (the stdlib declares them differently); wakeups go
-through a socketpair and `send`/`recv` instead.
+From flare (MIT, Ehsan M. Kermani) via flare_mlake 0.16.0. The C functions are
+declared in the `libc` package, which the other magmalake libraries call too:
+Mojo allows one signature per C function in a program.
 """
 
+import libc
 from std.ffi import (
-    external_call,
     c_int,
     c_uint,
     c_ulong,
@@ -219,9 +217,9 @@ def _read_ip_from_sockaddr(buf: Pointer[UInt8, _]) raises -> String:
         ntop_buf.unsafe_offset(i).unsafe_write(0)
 
     # inet_ntop(AF_INET, &sin_addr, dst, dst_len) — sin_addr is at offset 4
-    _ = external_call["inet_ntop", Pointer[UInt8, MutUnsafeUntrackedOrigin]](
+    _ = libc.inet_ntop(
         AF_INET,
-        buf.unsafe_offset(4).unsafe_bitcast[NoneType](),
+        buf.unsafe_offset(4),
         ntop_buf.unsafe_bitcast[c_char](),
         c_uint(64),
     )
@@ -246,9 +244,9 @@ def _read_ipv6_from_sockaddr(buf: Pointer[UInt8, _]) raises -> String:
         ntop_buf.unsafe_offset(i).unsafe_write(0)
 
     # inet_ntop(AF_INET6, &sin6_addr, dst, dst_len) — sin6_addr at offset 8
-    _ = external_call["inet_ntop", Pointer[UInt8, MutUnsafeUntrackedOrigin]](
+    _ = libc.inet_ntop(
         AF_INET6,
-        buf.unsafe_offset(8).unsafe_bitcast[NoneType](),
+        buf.unsafe_offset(8),
         ntop_buf.unsafe_bitcast[c_char](),
         c_uint(64),
     )
@@ -278,15 +276,13 @@ def _get_family_from_sockaddr(buf: Pointer[UInt8, _]) -> c_int:
 
 @always_inline
 def _strerror(code: c_int) -> String:
-    var ptr = external_call["strerror", Pointer[UInt8, MutUnsafeUntrackedOrigin]](
-        code
-    )
+    var ptr = libc.strerror(code)
     if ptr[unsafe_offset=0] == 0:
         return "unknown error " + String(code)
     return String(
         StringSpan(
             unsafe_from_utf8=CStringSpan(
-                unsafe_from_ptr=ptr.unsafe_bitcast[c_char]()
+                unsafe_from_ptr=ptr
             )
         )
     )
@@ -304,18 +300,18 @@ def _os_error(op: String) -> String:
 @always_inline
 def _socket(family: c_int, kind: c_int, protocol: c_int) -> c_int:
     comptime if CompilationTarget.is_linux():
-        return external_call["socket", c_int](
+        return libc.socket(
             family, kind | _SOCK_CLOEXEC_LINUX, protocol
         )
     else:
-        var fd = external_call["socket", c_int](family, kind, protocol)
+        var fd = libc.socket(family, kind, protocol)
         _set_cloexec(fd)
         return fd
 
 
 @always_inline
 def _close(fd: c_int) -> c_int:
-    return external_call["close", c_int](fd)
+    return libc.close(fd)
 
 
 @always_inline
@@ -324,21 +320,21 @@ def _bind(fd: c_int, addr: Pointer[UInt8, _], addrlen: c_uint) -> c_int:
         Int(addr) != 0 and Int(addrlen) > 0,
         "_bind: null addr or zero addrlen",
     )
-    return external_call["bind", c_int](
-        fd, addr.unsafe_bitcast[NoneType](), addrlen
+    return libc.bind(
+        fd, addr, addrlen
     )
 
 
 @always_inline
 def _listen(fd: c_int, backlog: c_int) -> c_int:
-    return external_call["listen", c_int](fd, backlog)
+    return libc.listen(fd, backlog)
 
 
 @always_inline
 def _accept(
     fd: c_int,
-    addr: Pointer[UInt8, _],
-    addrlen: Pointer[c_uint, _],
+    addr: MutPointer[UInt8, _],
+    addrlen: MutPointer[c_uint, _],
 ) -> c_int:
     """Wrapper around ``accept(2)``; the accepted fd is close-on-exec (``accept4`` with ``SOCK_CLOEXEC`` on Linux).
     """
@@ -347,12 +343,11 @@ def _accept(
         "_accept: null addr / addrlen out-parameter",
     )
     comptime if CompilationTarget.is_linux():
-        return external_call["accept4", c_int](
-            fd, addr.unsafe_bitcast[NoneType](), addrlen, _SOCK_CLOEXEC_LINUX
+        return libc.accept4(
+            fd, addr, addrlen, _SOCK_CLOEXEC_LINUX
         )
     else:
-        # `Int` addresses, as dista declares accept(2): see _send.
-        var cfd = external_call["accept", c_int](fd, Int(addr), Int(addrlen))
+        var cfd = libc.accept(fd, addr, addrlen)
         _set_cloexec(cfd)
         return cfd
 
@@ -363,37 +358,36 @@ def _connect(fd: c_int, addr: Pointer[UInt8, _], addrlen: c_uint) -> c_int:
         Int(addr) != 0 and Int(addrlen) > 0,
         "_connect: null addr or zero addrlen",
     )
-    # Declared as dista declares it: see _send.
-    return external_call["connect", Int32](fd, Int(addr), Int32(addrlen))
+    return libc.connect(fd, addr, addrlen)
 
 
 @always_inline
 def _getsockname(
     fd: c_int,
-    addr: Pointer[UInt8, _],
-    addrlen: Pointer[c_uint, _],
+    addr: MutPointer[UInt8, _],
+    addrlen: MutPointer[c_uint, _],
 ) -> c_int:
     debug_assert[assert_mode="safe"](
         Int(addr) != 0 and Int(addrlen) != 0,
         "_getsockname: null addr / addrlen out-parameter",
     )
-    return external_call["getsockname", c_int](
-        fd, addr.unsafe_bitcast[NoneType](), addrlen
+    return libc.getsockname(
+        fd, addr, addrlen
     )
 
 
 @always_inline
 def _getpeername(
     fd: c_int,
-    addr: Pointer[UInt8, _],
-    addrlen: Pointer[c_uint, _],
+    addr: MutPointer[UInt8, _],
+    addrlen: MutPointer[c_uint, _],
 ) -> c_int:
     debug_assert[assert_mode="safe"](
         Int(addr) != 0 and Int(addrlen) != 0,
         "_getpeername: null addr / addrlen out-parameter",
     )
-    return external_call["getpeername", c_int](
-        fd, addr.unsafe_bitcast[NoneType](), addrlen
+    return libc.getpeername(
+        fd, addr, addrlen
     )
 
 
@@ -404,24 +398,17 @@ def _send(
     debug_assert[assert_mode="safe"](
         Int(n) == 0 or Int(buf) != 0, "_send: null buffer with non-zero length"
     )
-    # Mojo allows one signature per C symbol in a program, so send, recv,
-    # connect, accept, setsockopt, getsockopt, poll and getaddrinfo are
-    # declared exactly as dista and Mosaad-M/tcp declare them (`Int32` ints,
-    # `Int` addresses and sizes); a binary can then import flare and dista
-    # together. `buf` is borrowed from the caller, so the memory it points at
-    # outlives the call.
-    return external_call["send", Int](fd, Int(buf), Int(n), flags)
+    return libc.send(fd, buf, n, flags)
 
 
 @always_inline
 def _recv(
-    fd: c_int, buf: Pointer[UInt8, _], n: c_size_t, flags: c_int
+    fd: c_int, buf: MutPointer[UInt8, _], n: c_size_t, flags: c_int
 ) -> c_ssize_t:
     debug_assert[assert_mode="safe"](
         Int(n) == 0 or Int(buf) != 0, "_recv: null buffer with non-zero length"
     )
-    # Declared as dista declares it: see _send.
-    return external_call["recv", Int](fd, Int(buf), Int(n), flags)
+    return libc.recv(fd, buf, n, flags)
 
 
 @always_inline
@@ -432,22 +419,17 @@ def _setsockopt(
     optval: Pointer[UInt8, _],
     optlen: c_uint,
 ) -> c_int:
-    # Declared as dista declares it: see _send.
-    return external_call["setsockopt", Int32](
-        fd, level, optname, Int(optval), Int32(optlen)
-    )
+    return libc.setsockopt(fd, level, optname, optval, optlen)
 
 
 @always_inline
 def _fcntl2(fd: c_int, cmd: c_int, arg: c_int) -> c_int:
-    # Declared variadic (two fixed arguments), as dista and morca declare it: a
-    # program that links two different declarations of fcntl doesn't compile.
-    return external_call["fcntl", c_int, num_fixed_args=2](fd, cmd, arg)
+    return libc.fcntl(fd, cmd, arg)
 
 
 @always_inline
 def _shutdown(fd: c_int, how: c_int) -> c_int:
-    return external_call["shutdown", c_int](fd, how)
+    return libc.shutdown(fd, how)
 
 
 @always_inline
@@ -455,76 +437,61 @@ def _getsockopt(
     fd: c_int,
     level: c_int,
     optname: c_int,
-    optval: Pointer[UInt8, _],
-    optlen: Pointer[c_uint, _],
+    optval: MutPointer[UInt8, _],
+    optlen: MutPointer[c_uint, _],
 ) -> c_int:
-    # Declared as dista declares it: see _send.
-    return external_call["getsockopt", Int32](
-        fd, level, optname, Int(optval), Int(optlen)
-    )
+    return libc.getsockopt(fd, level, optname, optval, optlen)
 
 
 @always_inline
-def _poll(fds: Pointer[UInt8, _], nfds: c_uint, timeout_ms: c_int) -> c_int:
-    # Declared as dista declares it: see _send.
-    return external_call["poll", Int32](Int(fds), Int(nfds), timeout_ms)
+def _poll(fds: MutPointer[UInt8, _], nfds: c_uint, timeout_ms: c_int) -> c_int:
+    return libc.poll(fds, libc.nfds_t(nfds), timeout_ms)
 
 
 @always_inline
 def _getaddrinfo(
     host: String,
     hints: Pointer[UInt8, _],
-    res_slot: Pointer[UInt8, _],
+    res_slot: MutPointer[UInt8, _],
 ) raises -> c_int:
     if c_str_verdict(host.as_bytes(), EMPTY_REJECT) != CSTR_PASS:
         raise Error("getaddrinfo host: empty or contains a NUL byte")
     var host_copy = host
-    # Declared as dista declares it, with `Int` addresses: see _send.
-    var rc = external_call["getaddrinfo", Int32](
-        Int(host_copy.as_c_string_span().ptr()),
-        Int(0),
-        Int(hints),
-        Int(res_slot),
-    )
-    # The call only saw the string's address: keep the string alive past it.
-    _ = host_copy^
-    return rc
+    return libc.getaddrinfo(host_copy.as_c_string_span(), hints, res_slot)
 
 
 @always_inline
 def _freeaddrinfo(head: Int):
     if head == 0:
         return
-    _ = external_call["freeaddrinfo", NoneType](
+    libc.freeaddrinfo(
         Pointer[NoneType, MutUnsafeUntrackedOrigin](unsafe_from_address=head)
     )
 
 
 @always_inline
 def _gai_strerror(code: c_int) -> String:
-    var ptr = external_call["gai_strerror", Pointer[UInt8, MutUnsafeUntrackedOrigin]](
-        code
-    )
+    var ptr = libc.gai_strerror(code)
     if ptr[unsafe_offset=0] == 0:
         return "unknown getaddrinfo error " + String(code)
     return String(
         StringSpan(
             unsafe_from_utf8=CStringSpan(
-                unsafe_from_ptr=ptr.unsafe_bitcast[c_char]()
+                unsafe_from_ptr=ptr
             )
         )
     )
 
 
 @always_inline
-def _inet_pton(family: c_int, src: String, dst: Pointer[UInt8, _]) -> c_int:
+def _inet_pton(family: c_int, src: String, dst: MutPointer[UInt8, _]) -> c_int:
     # An empty address, or one C would read cut short at a NUL, is invalid.
     if c_str_verdict(src.as_bytes(), EMPTY_REJECT) != CSTR_PASS:
         return 0
     # as_c_string_span() is mutating; copy into a local var first.
     var src_copy = src
-    return external_call["inet_pton", c_int](
-        family, src_copy.as_c_string_span(), dst.unsafe_bitcast[NoneType]()
+    return libc.inet_pton(
+        family, src_copy.as_c_string_span(), dst
     )
 
 
@@ -542,11 +509,11 @@ def _set_cloexec(fd: c_int) -> None:
     if fd < c_int(0):
         return
     comptime if CompilationTarget.is_linux():
-        _ = external_call["fcntl", c_int, num_fixed_args=2](
+        _ = libc.fcntl(
             fd, F_SETFD, FD_CLOEXEC
         )
     else:
-        _ = external_call["ioctl", c_int](fd, _FIOCLEX_MACOS)
+        _ = libc.ioctl(fd, _FIOCLEX_MACOS)
 
 
 # Which strings may cross into C as NUL-terminated char* (flare's cstr.mojo)
@@ -593,7 +560,7 @@ def _set_nonblocking(fd: c_int, enabled: Bool) -> c_int:
     """Set or clear O_NONBLOCK with fcntl, on Linux and macOS alike.
 
     flare routes the macOS case through its C shim because fcntl is variadic;
-    declaring it with `num_fixed_args=2` (as flare_mlake, dista and morca do)
+    `libc.fcntl` is declared variadic, which
     passes the third argument the variadic way on Apple arm64 too.
     """
     var flags = _fcntl2(fd, F_GETFL, c_int(0))
@@ -606,7 +573,7 @@ def _set_nonblocking(fd: c_int, enabled: Bool) -> c_int:
 
 
 def _socketpair(mut fds: Array[c_int, 2]) -> c_int:
-    """A connected AF_UNIX stream pair, declared as dista declares it."""
-    return external_call["socketpair", c_int](
+    """A connected AF_UNIX stream pair."""
+    return libc.socketpair(
         c_int(1), SOCK_STREAM, c_int(0), fds.unsafe_ptr()
     )

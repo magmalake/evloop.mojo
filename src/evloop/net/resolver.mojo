@@ -3,11 +3,11 @@
 From flare (MIT, Ehsan M. Kermani) via flare_mlake 0.16.0 (`dns/resolver.mojo`), unchanged but for imports.
 """
 
+import libc
 from std.ffi import (
     c_int,
     c_uint,
     c_char,
-    external_call,
     CStringSpan,
 )
 from std.memory import stack_allocation
@@ -170,9 +170,9 @@ def _ipv4_from_sockaddr(sa_ptr: Int) -> String:
     for i in range(64):
         (ntop.unsafe_offset(i)).unsafe_write(0)
 
-    _ = external_call["inet_ntop", Pointer[UInt8, MutUnsafeUntrackedOrigin]](
+    _ = libc.inet_ntop(
         c_int(2),
-        (sa.unsafe_offset(4)).unsafe_bitcast[NoneType](),
+        sa.unsafe_offset(4),
         ntop.unsafe_bitcast[c_char](),
         c_uint(64),
     )
@@ -198,9 +198,9 @@ def _ipv6_from_sockaddr(sa_ptr: Int) -> String:
     for i in range(64):
         (ntop.unsafe_offset(i)).unsafe_write(0)
 
-    _ = external_call["inet_ntop", Pointer[UInt8, MutUnsafeUntrackedOrigin]](
+    _ = libc.inet_ntop(
         AF_INET6_VAL,
-        (sa.unsafe_offset(8)).unsafe_bitcast[NoneType](),
+        sa.unsafe_offset(8),
         ntop.unsafe_bitcast[c_char](),
         c_uint(64),
     )

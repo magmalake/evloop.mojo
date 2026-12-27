@@ -1,11 +1,13 @@
 """Monotonic clock and sleeps.
 
-From flare (MIT, Ehsan M. Kermani) via flare_mlake 0.16.0 (`runtime/_libc_time.mojo`), unchanged.
+From flare (MIT, Ehsan M. Kermani) via flare_mlake 0.16.0 (`runtime/_libc_time.mojo`), calling C
+through the `libc` package.
 """
 
-from std.ffi import external_call
+import libc
+from std.ffi import c_uint
 from std.time import sleep
-from std.memory import Pointer, stack_allocation
+from std.memory import stack_allocation
 from std.sys.info import CompilationTarget
 
 # ``CLOCK_MONOTONIC`` clock id is NOT portable: it is ``1`` on Linux but
@@ -24,15 +26,7 @@ def monotonic_now_ms() -> Int:
     var ts = stack_allocation[2, Int64]()
     ts[unsafe_offset=0] = Int64(0)
     ts[unsafe_offset=1] = Int64(0)
-    var ts_ext = Pointer[Int64, MutUnsafeUntrackedOrigin](
-        unsafe_from_address=Int(ts)
-    )
-    _ = external_call[
-        "clock_gettime",
-        Int32,
-        Int32,
-        Pointer[Int64, MutUnsafeUntrackedOrigin],
-    ](_CLOCK_MONOTONIC, ts_ext)
+    _ = libc.clock_gettime(_CLOCK_MONOTONIC, ts)
     return (
         Int(ts[unsafe_offset=0]) * 1000 + Int(ts[unsafe_offset=1]) // 1_000_000
     )
@@ -43,7 +37,7 @@ def libc_usleep(microseconds: Int) -> Int:
     """Sleep for at least ``microseconds`` microseconds."""
     if microseconds <= 0:
         return 0
-    var rc = external_call["usleep", Int32, Int32](Int32(microseconds))
+    var rc = libc.usleep(c_uint(microseconds))
     return Int(rc)
 
 
