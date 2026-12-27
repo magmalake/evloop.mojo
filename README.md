@@ -28,7 +28,18 @@ from plain synchronous code.
 
 Status: futures, the executor, timers, TCP, DNS, offloaded blocking calls,
 TLS and an HTTP/1.1 client with keep-alive pooling work and are tested on
-Linux x86-64. macOS (kqueue) compiles from flare's code but has not been run.
+Linux x86-64 and macOS (Apple silicon).
+
+## Install
+
+`evloop` is on [Mojo Forge](https://forge.mojolang.org), prebuilt for macOS (Apple silicon) and Linux (x86-64). It needs exactly Mojo 1.3.0:
+
+```sh
+pixi init app -c conda-forge -c https://conda.modular.com/max -c https://forge.mojolang.org && cd app
+pixi add "mojo-compiler==1.3.0" "https://forge.mojolang.org::evloop"
+```
+
+TLS loads OpenSSL 3 at run time, which comes along from conda-forge.
 
 ## The model
 
@@ -92,13 +103,12 @@ waits for can never be woken (no fd, no timer, nothing queued), it raises.
 - **No C shim.** flare reads and writes its wakeup fd, and sets `O_NONBLOCK`
   on macOS, through `libflare_tls`, because the stdlib's `read`/`write`
   declarations collide with any other and `fcntl` is variadic. evloop's
-  wakeup channel is a socketpair used through `send`/`recv`, and it declares
-  `fcntl` variadic (`num_fixed_args=2`) on both platforms. Nothing native
+  wakeup channel is a socketpair used through `send`/`recv`, and
+  `libc` declares `fcntl` variadic on both platforms. Nothing native
   needs to be built or found at run time.
-- **C declarations match the neighbours.** Every C symbol is declared as
-  flare_mlake, dista and morca declare it, because Mojo allows one signature
-  per symbol in a program. `read`, `write` and `pipe` are not declared at
-  all.
+- **C declarations come from [`libc`](https://github.com/magmalake/libc.mojo).**
+  Mojo allows one signature per symbol in a program, so the libraries that
+  meet in one share theirs.
 - **Plain pthreads** for offloaded work, without flare's AsyncRT task backend.
 - **TLS without a shim either.** flare reaches OpenSSL through a C++
   wrapper library. Every call a TLS client makes is an ordinary C function
