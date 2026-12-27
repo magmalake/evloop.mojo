@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-26
+
 - The C functions are declared in the
   [`libc`](https://github.com/magmalake/libc.mojo) package instead of here. A
   program that declares `send`, `recv`, `connect`, `poll`, `getaddrinfo`,
