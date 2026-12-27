@@ -4,7 +4,7 @@ From flare (MIT, Ehsan M. Kermani) via flare_mlake 0.16.0 (`net/address.mojo`), 
 """
 
 from std.format import Writable, Writer
-from std.memory import Pointer, stack_allocation
+from std.memory import stack_allocation
 import libc
 from std.ffi import c_uint, c_char, CStringSpan
 
