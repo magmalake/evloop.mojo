@@ -1,5 +1,7 @@
 """HTTP/1.1 client: parser, framing, keep-alive pooling, retries, TLS."""
 
+import libc
+from std.ffi import c_int
 from std.testing import (
     TestSuite,
     assert_equal,
@@ -397,6 +399,54 @@ def test_keep_alive_reuses_one_connection() raises:
         assert_equal(len(r.body), i)
     assert_equal(s.accepted(), 1)
     assert_equal(pool.stats()[1], 9)
+
+
+def _check_fork(tls: Bool) raises:
+    """A forked child leaves its parent's connections alone, and the parent keeps them."""
+    var s = Serve(tls=tls)
+    var pool = HttpPool(tls=TlsConnector(CA) if tls else Optional[TlsConnector]())
+    var url = s.base + "/len/9"
+    var key = HttpRequest.get(url).url.pool_key()
+    # Two connections: one stays in the pool, one is in use across the fork.
+    var calls = List[HttpCall]()
+    calls.append(HttpCall(pool, HttpRequest.get(url)))
+    calls.append(HttpCall(pool, HttpRequest.get(url)))
+    _ = s.run(JoinAll[HttpCall](calls^))
+    assert_equal(pool.idle_count(), 2)
+    var in_use = pool.take(key)
+
+    var pid = libc.fork()
+    if pid == 0:
+        var code = 0
+        if pool.idle_count() != 0:
+            code |= 1
+        if pool.take(key):
+            code |= 2
+        pool.put(key, in_use.take())
+        if pool.idle_count() != 0 or pool.take(key):
+            code |= 4
+        libc._exit(c_int(code))
+    var status = c_int(-1)
+    assert_equal(libc.waitpid(pid, Pointer(to=status), 0), pid)
+    assert_equal(status, 0)
+
+    pool.put(key, in_use.take())
+    assert_equal(pool.idle_count(), 2)
+    var again = List[HttpCall]()
+    again.append(HttpCall(pool, HttpRequest.get(url)))
+    again.append(HttpCall(pool, HttpRequest.get(url)))
+    var out = s.run(JoinAll[HttpCall](again^))
+    assert_equal(len(out[0].body), 9)
+    assert_equal(len(out[1].body), 9)
+    assert_equal(s.accepted(), 2)
+
+
+def test_forked_child_does_not_share_connections() raises:
+    _check_fork(tls=False)
+
+
+def test_forked_child_does_not_share_https_connections() raises:
+    _check_fork(tls=True)
 
 
 def test_connection_close_is_not_pooled() raises:

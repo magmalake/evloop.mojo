@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- A forked process no longer uses the connections its parent left in an
+  `HttpPool`, on which the two could read each other's responses. It opens its
+  own (#12).
+
 ## 0.2.0 - 2026-12-26
 
 - The C functions are declared in the
