@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.3.0 - 2026-12-31
+
+### Changed
+
+- TLS comes from the [`tls`](https://github.com/magmalake/tls.mojo) package
+  instead of evloop's own OpenSSL bindings. `evloop.tls` keeps its names and
+  signatures, except that `TlsStream(...)` takes a `TlsConnector` or
+  `TlsAcceptor`. A program built with `-I evloop.mojo/src` now needs
+  `-I tls.mojo/src` too.
+- A client session with an empty host name raises unless `verify=False`. It
+  connected without checking the certificate's name.
+- An encrypted private key is an error. OpenSSL asked for the password on the
+  terminal.
+
+### Added
+
+- `TlsConnector` and `TlsAcceptor` also take settings made with the `tls`
+  package, for ALPN, client certificates and TLS 1.3 only;
+  `TlsStream.session()` tells what was negotiated.
+
+### Fixed
+
+- Writing to a TLS connection the peer has closed is an error on Linux too. It
+  raised `SIGPIPE`, which ends a program that doesn't ignore it.
+
 ## 0.2.1 - 2026-12-27
 
 ### Fixed

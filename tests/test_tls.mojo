@@ -2,7 +2,8 @@
 
 from std.testing import TestSuite, assert_equal, assert_raises
 
-from evloop.executor import Executor
+import tls
+from evloop.executor import Executor, block_on
 from evloop.future import Context, Future, Poll
 from evloop.net.address import SocketAddr
 from evloop.net.tcp import Accept, Connect, TcpListener
@@ -207,6 +208,73 @@ def test_dropping_the_last_context_keeps_openssl_usable() raises:
         _ = c^
         _ = a^
     assert_equal(_exchange("localhost", TlsConnector(CA), "again"), "ok:5")
+
+
+struct Negotiate(Future):
+    """Both ends of one handshake. Output: the ALPN protocol each end saw."""
+
+    comptime Output = String
+
+    var _c: TlsStream
+    var _s: TlsStream
+
+    def __init__(out self, var c: TlsStream, var s: TlsStream):
+        self._c = c^
+        self._s = s^
+
+    def poll(mut self, mut cx: Context) raises -> Poll:
+        while True:
+            var c = self._c.handshake_step()
+            var s = self._s.handshake_step()
+            if c == 0 and s == 0:
+                return Poll.ready()
+
+    def take(mut self) raises -> String:
+        return self._c.session().alpn() + " " + self._s.session().alpn()
+
+
+def _pair(connector: TlsConnector, acceptor: TlsAcceptor) raises -> Negotiate:
+    var l = TcpListener(SocketAddr.localhost(0))
+    var ex = Executor()
+    var a = ex.spawn(Connect(l.local_addr()))
+    var b = ex.spawn(Accept(l^))
+    ex.run()
+    return Negotiate(
+        TlsStream(a.take(), connector, "localhost"),
+        TlsStream(b.take(), acceptor),
+    )
+
+
+def test_settings_from_the_tls_package() raises:
+    var c = TlsConnector(tls.TlsConnector(ca_file=CA, alpn=["h2", "http/1.1"]))
+    var a = TlsAcceptor(
+        tls.TlsAcceptor(cert_file=CERT, key_file=KEY, alpn=["http/1.1"])
+    )
+    assert_equal(block_on(_pair(c, a)), "http/1.1 http/1.1")
+
+
+def test_peer_that_just_closes_reads_as_eof() raises:
+    """Without TLS's closing message: `TlsStream` never sends one."""
+    var n = _pair(TlsConnector(CA), TlsAcceptor(CERT, KEY))
+    while True:
+        var c = n._c.handshake_step()
+        var s = n._s.handshake_step()
+        if c == 0 and s == 0:
+            break
+    n._s._tcp.shutdown_write()
+    var buf = List[UInt8]()
+    var got = -1
+    while got < 0:
+        got = n._c.try_read_into(buf, 16)
+    assert_equal(got, 0)
+
+
+def test_a_verifying_client_needs_a_host() raises:
+    var l = TcpListener(SocketAddr.localhost(0))
+    var tcp = block_on(Connect(l.local_addr()))
+    with assert_raises(contains="a host name is needed"):
+        _ = TlsStream(tcp^, TlsConnector(CA), "")
+    _ = l^  # listening until here
 
 
 def main() raises:
