@@ -96,7 +96,7 @@ The rules it follows:
    it reports that it would block. In evloop, `-1` means would-block for TCP.
    TLS and `http.Conn` use `TLS_WANT_READ`/`TLS_WANT_WRITE`, and
    `conn.wait(n)` or `tls_poll(fd, n)` turns that into the right `Poll`.
-5. **Read until it would block.** OpenSSL keeps decrypted bytes that the
+5. **Read until it would block.** A TLS session holds bytes that the
    kernel no longer reports as readable. If you return
    `Poll.readable(fd)` while some remain, nothing will ever wake you.
 6. **Keep partial progress in the struct:** bytes read, the write offset, the
@@ -193,8 +193,9 @@ Mojo does not check what may be shared between threads (it has no
   Apple arm64 passes variadic arguments differently, and only this form is
   right there.
 - **Load other C libraries with `dlopen`.** Use `open_library` from
-  `_dlopen.mojo` (the copy every magmalake library shares, kept identical)
-  and resolve function pointers once, as `tls.mojo` does. A function pointer
+  `_dlopen.mojo` (a file the magmalake libraries that need it share, kept
+  identical; copy it from sqlite.mojo) and resolve function pointers once, as
+  the `tls` package does in `_openssl.mojo`. A function pointer
   is not an `external_call` declaration, so it cannot collide with anyone
   else's. Keep the `OwnedDLHandle` in the same struct as its function
   pointers, because closing the handle invalidates them.

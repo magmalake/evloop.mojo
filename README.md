@@ -39,7 +39,8 @@ pixi init app -c conda-forge -c https://conda.modular.com/max -c https://forge.m
 pixi add "mojo-compiler==1.3.0" "https://forge.mojolang.org::evloop"
 ```
 
-TLS loads OpenSSL 3 at run time, which comes along from conda-forge.
+TLS comes from [`tls`](https://github.com/magmalake/tls.mojo), which loads OpenSSL 3
+at run time; both come along.
 
 ## The model
 
@@ -91,7 +92,7 @@ var responses = join_all(calls^)  # all in flight at once, on one thread
 | `Sleep`, `Timeout[F]` | Timers. `Timeout` keeps the inner future's wait and adds its own deadline (`time.mojo`). |
 | `Offload[J: Job]` | A blocking call (`getaddrinfo`, sqlite, a libpq connect) on its own thread, awaited through an fd (`offload.mojo`). |
 | `net.Connect`, `ConnectHost`, `TcpStream`, `WriteAll`, `ReadToEnd`, `TcpListener`, `Accept`, `Resolve` | Non-blocking TCP and DNS (`net/`). |
-| `tls.TlsConnector`, `TlsAcceptor`, `TlsStream`, `TlsConnect`, `TlsAccept` | Non-blocking TLS over OpenSSL 3, loaded with `dlopen`. Chain and host name verified by default, TLS 1.2 minimum (`tls.mojo`). |
+| `tls.TlsConnector`, `TlsAcceptor`, `TlsStream`, `TlsConnect`, `TlsAccept` | Non-blocking TLS as futures, over the [`tls`](https://github.com/magmalake/tls.mojo) package. Chain and host name verified by default, TLS 1.2 minimum (`tls.mojo`). |
 | `http.HttpCall`, `HttpPool`, `HttpRequest`, `HttpResponse` | An HTTP/1.1 client: one future per request over TCP or TLS, keep-alive pooling across calls, and one retry on a pooled connection that turns out to be dead (`http/`). |
 | `Reactor`, `TimerWheel` | flare's epoll/kqueue loop and hashed timing wheel. |
 
@@ -111,13 +112,9 @@ waits for can never be woken (no fd, no timer, nothing queued), it raises.
   meet in one share theirs.
 - **Plain pthreads** for offloaded work, without flare's AsyncRT task backend.
 - **TLS without a shim either.** flare reaches OpenSSL through a C++
-  wrapper library. Every call a TLS client makes is an ordinary C function
-  with fixed arguments (the macros among them, such as setting SNI or the
-  minimum version, are `SSL_ctrl`/`SSL_CTX_ctrl`). So evloop `dlopen`s
-  conda-forge's `libssl.so.3`/`libcrypto.so.3` and calls them through
-  function pointers, as postgres.mojo does with libpq. Function pointers are
-  not `external_call` declarations, so they cannot collide with anyone's.
-  The environment needs the `openssl` package (3.x) at run time.
+  wrapper library. evloop uses [`tls`](https://github.com/magmalake/tls.mojo),
+  which calls conda-forge's OpenSSL 3 directly and knows nothing about event
+  loops; `evloop.tls` turns what a session waits for into a `Poll`.
 - **The HTTP/1.1 client is new**, not flare's: flare's client is blocking.
   It is small on purpose (no redirects, no decompression, no pipelining,
   no HTTP/2) because it exists to serve object-store range reads.
@@ -136,5 +133,5 @@ pixi run test test_executor  # one
 ```
 
 Requires Mojo `==1.3.0` (the `max` channel), the toolchain every magmalake
-library uses, and `openssl` 3.x for TLS. The TLS tests use a throwaway CA in
+library uses. The TLS tests use a throwaway CA in
 `tests/fixtures` (`make_certs.sh` regenerates it).
